@@ -6,7 +6,9 @@
     "outbound": "dry-run"
   },
   "repos": {
-    "ericcdietrich/nervous-bus": { "outbound": "off" },
+    "ericcdietrich/nervous-bus": {
+      "outbound": "off"
+    },
     "ericcdietrich/hearth": {},
     "ericcdietrich/deer-flow": {},
     "ericcdietrich/tengine": {},
