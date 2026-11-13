@@ -1,0 +1,9 @@
+{
+  "name": "model-tiering",
+  "version": "0.1.0",
+  "description": "Every subagent dispatch names its model, chosen by what would catch a wrong answer",
+  "author": { "name": "ericcdietrich" },
+  "repository": "https://github.com/ericcdietrich/nervous-bus",
+  "license": "MIT",
+  "keywords": ["steering", "hooks"]
+}
