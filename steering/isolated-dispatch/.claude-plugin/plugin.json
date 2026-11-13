@@ -1,6 +1,6 @@
 {
   "name": "isolated-dispatch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Every agent that edits gets its own worktree, and nobody's uncommitted work is hidden or overwritten",
   "author": { "name": "ericcdietrich" },
   "repository": "https://github.com/ericcdietrich/nervous-bus",
