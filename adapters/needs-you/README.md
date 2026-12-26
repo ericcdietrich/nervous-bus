@@ -15,6 +15,7 @@ or one whose `decision` query value is the id, counts. A `hearth://` app link al
 An id counts when Hearth holds it, or when it has the `dec-` plus 32 hex digits shape that Hearth
 assigns. Hearth is read once, under one deadline for the whole exchange, and only when the block
 holds a joined word such as `a-b`. When it does not answer, every `dec-` and `src-` id is checked.
+A bullet that lists a card which the owner has already answered is sent back once with that answer.
 A block inside a code fence is not the block. An
 action only the owner can do stays as text and is harvested as an errand. URLs and code spans are ignored when
 looking for a question mark;

@@ -161,6 +161,11 @@ LINK_BLOCK_REASON = (
     "id. In the '**Needs you:**' block write the card's title as a markdown link to "
     "its `viewer_url` (`hearth-ask get <id>` returns both):"
 )
+ANSWERED_BLOCK_REASON = (
+    "The owner has already answered this card, so it is no longer an ask. Hearth holds an "
+    "answer back while a session works or while a draft stands in its input box, so it may "
+    "not have reached you yet. Act on it now, then restate only what is still open:"
+)
 
 
 def unstretch(text: str) -> str:
@@ -316,6 +321,25 @@ def link_reason(refs: list[str], cards: dict[str, dict] | None) -> str:
         else:
             lines.append(f"- [<card title>](<viewer_url of {ref}>)")
     return "\n".join([LINK_BLOCK_REASON, *lines])
+
+
+def answered_lines(raw: list[str], cards: dict[str, dict] | None) -> list[str]:
+    """What the owner answered on each listed card that is settled."""
+    lines = []
+    for ref in dict.fromkeys(r for b in raw for r in decision_refs(b)):
+        row = (cards or {}).get(ref) or {}
+        if row.get("status") != "answered":
+            continue
+        picks = row.get("answers") or {}
+        said = []
+        for part in row.get("parts") or [{"id": None, "options": row.get("options")}]:
+            pick = row.get("option_id") if part["id"] is None else picks.get(part["id"])
+            label = next((o["label"] for o in part.get("options") or [] if o["id"] == pick), pick)
+            if label:
+                said.append(f"{part['label']}: {label}" if part.get("label") else label)
+        said += [str(row["text"])] if row.get("text") else []
+        lines.append(f"- {row.get('title') or ref} ({ref}): {'; '.join(said)}")
+    return lines
 
 
 def drop_pointer_items(items: list[str], cards: dict[str, dict] | None) -> list[str]:
@@ -1258,6 +1282,10 @@ def turn_end(data: dict, session_id: str, transcript: str) -> dict | None:
         cards = fetch_cards(_HearthClient(timeout=LOOKUP_TIMEOUT, total_budget=LOOKUP_TIMEOUT))
         if cards is None:
             print(LOOKUP_WARNING, file=sys.stderr)
+    answered = answered_lines(raw, cards)
+    if answered and not already_blocked(session_id, turn_id or reply[-200:]):
+        log("block_answered", data, tail=reply[-160:])
+        return {"decision": "block", "reason": "\n".join([ANSWERED_BLOCK_REASON, *answered])}
     prose = [i for i, b in zip(items, raw)
              if is_decision_shaped(i) and not has_decision_id(i) and not named_ids(b, cards)]
     if prose and not already_blocked(session_id, turn_id or reply[-200:]):
