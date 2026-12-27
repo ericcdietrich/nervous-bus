@@ -49,6 +49,22 @@ def test_quiet_on_non_ui_work_tests_and_continuations(tmp_path):
     assert stop(tmp_path, [EDIT], session="d", VISUAL_PROOF_DISABLE="1")[0] == 0
 
 
+def test_a_turn_reads_only_what_came_after_the_turn_before(tmp_path):
+    look = use("Read", file_path="/shots/card.png")
+    assert stop(tmp_path, [EDIT, look])[0] == 0
+    t = tmp_path / "s1.jsonl"
+    size = t.stat().st_size
+    assert (tmp_path / "cache/visual-proof/s1.read").read_text() == str(size)
+    assert stop(tmp_path, [EDIT, look, use("Bash", command="ls")])[0] == 0
+    assert stop(tmp_path, [EDIT, look, use("Bash", command="ls"), EDIT])[0] == 2
+
+
+def test_reads_lines_longer_than_a_block_and_a_transcript_that_was_cut(tmp_path):
+    long = {"type": "user", "message": {"content": "x" * (3 << 20)}}
+    assert stop(tmp_path, [EDIT, long, long])[0] == 2
+    assert stop(tmp_path, [EDIT])[0] == 2
+
+
 def test_bad_input_never_blocks(tmp_path):
     p = subprocess.run([sys.executable, str(HOOK)], input="nope", capture_output=True, text=True)
     assert p.returncode == 0
