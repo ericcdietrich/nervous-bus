@@ -87,7 +87,7 @@ class Meter:
     def __init__(self, since, until=None, work_db=hl_work.DEFAULT_DB, space_db=hl_space.DEFAULT_DB, lines=LINES):
         self.since, self.until = since, until or time.time()
         self.turns = turns(self.since, self.until, lines)
-        self.host, self.use, self.jobs, self.disks, self.cmd, self.wrote, self.held, self.space = {}, [], [], [], {}, [], {}, None
+        self.host, self.use, self.jobs, self.disks, self.cmd, self.wrote, self.waited, self.held, self.space = {}, [], [], [], {}, [], [], {}, None
         span = (self.since, self.until)
         try:
             db = hl_work.connect(work_db, readonly=True)
@@ -98,6 +98,7 @@ class Meter:
             self.disks = [dict(r) for r in db.execute("SELECT * FROM disk WHERE ts>? AND ts<=?", span)]
             self.wrote = [dict(r) for r in db.execute("SELECT * FROM wrote WHERE ts>? AND ts<=?", span)]
             self.cmd = {(r["project"], r["what"]): dict(r) for r in db.execute("SELECT * FROM cmd")}
+            self.waited = [dict(r) for r in db.execute("SELECT * FROM waited WHERE ts>? AND ts<=?", span)]
         except sqlite3.Error:
             pass
         try:
@@ -197,6 +198,15 @@ class Meter:
                          "busy_share": round(sum(x["busy_s"] for x in r) / 60 / len(r), 2), "write_ms": pct([x["write_ms"] for x in r], 0.5),
                          "write_ms_p90": pct([x["write_ms"] for x in r], 0.9), "read_ms": pct([x["read_ms"] for x in r], 0.5), **mounted(name)}
         return out
+
+    def disk_waits(self, project=None, n=6):
+        """{why: [[command, project, threads]]}: who stood still for a disk, in looks 10 s apart. Read `forced a write` first,
+        because all the other waits on that disk grow with it."""
+        out = defaultdict(lambda: defaultdict(int))
+        for w in self.waited:
+            if project in (None, w["project"]):
+                out[w["why"]][w["what"] or w["op"], w["project"]] += w["n"]
+        return {why: [[*k, c] for k, c in sorted(who.items(), key=lambda x: -x[1])[:n]] for why, who in sorted(out.items())}
 
     def spill(self):
         """MB a minute that no longer fitted in compressed RAM: (in the tenth of the minutes that stalled most, in the others)."""

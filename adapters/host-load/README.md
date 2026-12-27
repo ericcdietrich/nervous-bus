@@ -43,6 +43,8 @@ each cause (skill: `skills/stalls`).
   command: core-seconds, memory held, bytes moved, folders written. About 2% of one core.
 - `hl_space.py` (`host-space.timer`) walks the disks lane by lane, and a lane again only after it wrote 100 MB or more. The first
   pass over a full disk takes about an hour of low-priority reads.
+- `hl_work.py` also looks every 10 s at which commands stand still for a disk, and why: the command forced a write, wrote faster
+  than the disk, waited for another one's forced write, or waited for data. `stalls list` shows it as `disk_waits`.
 - `hl_work.py` also records graphics time per command on chips whose driver reports it (amdgpu, i915, xe). NVIDIA's reports none.
 - `hl_stalls.py` splits each minute's measured wait (`/proc/pressure`) over what used the resource in that minute, and keeps
   the verdicts in `~/.local/state/nervous-bus/host-load/stalls.sqlite3`. There is no threshold: a cause ranks by its cost.

@@ -305,6 +305,31 @@ def open_for_writing(pid, root="/proc"):
     return out
 
 
+# Where in the kernel a thread stands still for a disk, and what that means. A forced write (fsync) makes the filesystem
+# write out all that is new, and every other writer on that disk waits until it is done.
+WAITS = {"jbd2_log_wait_commit": "forced a write", "btrfs_sync_log": "forced a write", "btrfs_wait_ordered_range": "forced a write",
+         "balance_dirty_pages_ratelimited_flags": "wrote faster than the disk", "balance_dirty_pages": "wrote faster than the disk",
+         "start_this_handle": "waited for a forced write", "do_get_write_access": "waited for a forced write",
+         "wait_transaction_locked": "waited for a forced write", "folio_wait_bit_common": "waited for data",
+         "ext4_read_bh": "waited for data", "io_schedule": "waited for data"}
+
+
+def disk_waits(pid, root="/proc"):
+    """One entry of WAITS for each thread of a process that stands still for a disk at this moment."""
+    base, out = f"{root}/{pid}/task", []
+    try:
+        threads = os.listdir(base)
+    except OSError:
+        return out
+    for t in threads:
+        st = hl_procs._read(Path(base) / t / "stat") or ""
+        if st[st.rfind(")") + 2:][:1] == "D":
+            why = WAITS.get((hl_procs._read(Path(base) / t / "wchan") or "").strip())
+            if why:
+                out.append(why)
+    return out
+
+
 def read_memory(pid, root="/proc", forked=False):
     """(own, swapped, shared) bytes. File pages are left out: the kernel can drop them at no cost. Workers that were
     forked share their parent's pages, so each of the family gets its share of them. That takes the kernel longer to add up."""
@@ -429,6 +454,7 @@ class Watch:
         self.chip = []                             # how busy the chip was at each tick
         self.agents = defaultdict(float)           # agent pid -> ticks of everything below it
         self.wrote = defaultdict(float)            # (project, lane, op, what, folder) -> bytes, a sample
+        self.waited = defaultdict(int)             # (project, lane, op, what, why) -> threads that stood still for a disk, summed over the looks
         self.done = []
 
     @staticmethod
@@ -554,6 +580,9 @@ class Watch:
         if self.n % 5 == 1:
             self.charge_io(live)
             self.charge_gpu()
+            for pid in live:
+                for why in disk_waits(pid, self.root) if self.ident[pid].argv else ():
+                    self.waited[(*self.cell(self.ident[pid]), why)] += 1
         for j, v in jrss.items():
             self.jobs[j]["rss"] = max(self.jobs[j]["rss"], v)
         if self.n % 5 == 0 and self.jobs:
@@ -610,7 +639,8 @@ class Watch:
                "spill_mb": round(max(0, spill - self.spilled0) / 1e6, 1), "avail_mb": mem["mem_available"] / 1e6, "gpu_mb": gpu_shared_mb(self.root),
                "gpu_busy_s": round(60 * sum(self.chip) / len(self.chip), 1) if self.chip else 0,
                "agents": sum(v / CLK >= 0.6 for v in self.agents.values()),
-               "use": use, "wrote": [(p, l, w, f, round(b / 1e6, 1)) for (p, l, _, w, f), b in self.wrote.items()], "jobs": self.done, "cmds": self.commands(use), "disks": []}
+               "use": use, "wrote": [(p, l, w, f, round(b / 1e6, 1)) for (p, l, _, w, f), b in self.wrote.items()],
+               "waited": [(*k, n) for k, n in self.waited.items()], "jobs": self.done, "cmds": self.commands(use), "disks": []}
         for d, now in disks.items():
             r, rs, rms, w, ws, wms, busy_ms = (x - y for x, y in zip(now, self.disk0.get(d, now)))
             out["disks"].append((d, round(rs * 512 / 1e6, 1), round(ws * 512 / 1e6, 1), round(busy_ms / 1000, 2),
@@ -636,6 +666,7 @@ CREATE TABLE IF NOT EXISTS host(ts REAL PRIMARY KEY, busy_s REAL, seen_s REAL, c
 CREATE TABLE IF NOT EXISTS use(ts REAL, project TEXT, lane TEXT, op TEXT, what TEXT, core_s REAL, mem_mb REAL,
   swap_mb REAL, read_mb REAL, write_mb REAL, gpu_s REAL, PRIMARY KEY(ts, project, lane, op, what)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS wrote(ts REAL, project TEXT, lane TEXT, what TEXT, folder TEXT, mb REAL);
+CREATE TABLE IF NOT EXISTS waited(ts REAL, project TEXT, lane TEXT, op TEXT, what TEXT, why TEXT, n INTEGER);
 CREATE TABLE IF NOT EXISTS disk(ts REAL, disk TEXT, read_mb REAL, write_mb REAL, busy_s REAL, read_ms REAL,
   write_ms REAL, PRIMARY KEY(ts, disk)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cmd(project TEXT, what TEXT, line TEXT, cwd TEXT, seen REAL,
@@ -665,13 +696,14 @@ def save(db, m, keep_days=14):
                 m["io_full"], m["swapin_mb"], m["avail_mb"], m["gpu_mb"], m["agents"], m["gpu_busy_s"], m["spill_mb"]))
     db.executemany("INSERT OR REPLACE INTO use VALUES(?,?,?,?,?,?,?,?,?,?,?)", [(ts, *r) for r in m["use"]])
     db.executemany("INSERT INTO wrote VALUES(?,?,?,?,?,?)", [(ts, *r) for r in m["wrote"]])
+    db.executemany("INSERT INTO waited VALUES(?,?,?,?,?,?,?)", [(ts, *r) for r in m["waited"]])
     db.executemany("INSERT OR REPLACE INTO disk VALUES(?,?,?,?,?,?,?)", [(ts, *r) for r in m["disks"]])
     db.executemany("INSERT OR REPLACE INTO cmd VALUES(?,?,?,?,?)", [(*r, ts) for r in m["cmds"]])
     db.executemany("INSERT OR REPLACE INTO job VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", [
         (j["start"], j["end"], j["pid"], j["project"], j["lane"], j["who"], j["kind"], j["what"], j["suite"],
          round(sum(j["ops"].values()) / CLK, 2), json.dumps({k: round(v / CLK, 2) for k, v in j["ops"].items()}),
          int(j["rss"] / 1e6), ",".join(sorted(j["against"]))) for j in m["jobs"]])
-    for t, col in (("host", "ts"), ("use", "ts"), ("disk", "ts"), ("wrote", "ts"), ("cmd", "seen"), ("job", "end")):
+    for t, col in (("host", "ts"), ("use", "ts"), ("disk", "ts"), ("wrote", "ts"), ("waited", "ts"), ("cmd", "seen"), ("job", "end")):
         db.execute(f"DELETE FROM {t} WHERE {col} < ?", (ts - keep_days * 86400,))
     db.commit()
 

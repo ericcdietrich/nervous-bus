@@ -55,6 +55,8 @@ def brief(finding, meter, events):
         for w in meter.wrote:
             if w["project"] == project and w["lane"] in lanes:
                 folders[w["folder"]] = folders.get(w["folder"], 0) + w["mb"]
+        out += [f"- {why}: " + ", ".join(f"`{what}` ({where or 'no project'}) {n}" for what, where, n in who)
+                for why, who in meter.disk_waits(n=4).items()]
         out += [f"- wrote about {mb:.0f} MB to `{f}`" for f, mb in sorted(folders.items(), key=lambda x: -x[1])[:6]]
     if res == "memory" and meter.spill():
         files = [f"`{line.split()[0]}`" for line in Path("/proc/swaps").read_text().splitlines()[1:] if line.split()[1] == "file"]

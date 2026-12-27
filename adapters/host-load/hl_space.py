@@ -66,7 +66,8 @@ def units(home=HOME):
     for pattern in UNITS:
         for p in glob.glob(home + pattern):
             real = os.path.realpath(p)
-            if os.path.islink(p) or not os.path.isdir(real) or real in out or real in inside:
+            slot = "/cargo-build/" in p                    # a build folder may be a link to another disk
+            if (os.path.islink(p) and not slot) or not os.path.isdir(real) or real in out or real in inside:
                 continue
             if os.path.basename(p) in ("_evidence", "lost+found"):
                 continue
@@ -75,10 +76,9 @@ def units(home=HOME):
             if rel[1:2] and rel[1] in ("cargo-build", "forge-out", "actions-runners"):
                 where = (rel[2], "/".join(rel[1:2] + rel[3:]))
             out[real] = where or (rel[1] if rel[0].startswith("data") else rel[-1], rel[-1])
-            up = os.path.dirname(real)
-            while len(up) > len(home):
-                inside.add(up)
-                up = os.path.dirname(up)
+            for up in {p, real}:
+                while len(up := os.path.dirname(up)) > len(home):
+                    inside.add(up)
     return {p: w for p, w in out.items() if p not in inside}
 
 
@@ -153,7 +153,7 @@ def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.ti
             break
         t0 = time.monotonic()
         at = os.path.relpath(p, home).split("/")
-        start = {"cargo-build": "build", "tmp": "scratch"}.get(at[1] if len(at) > 1 else "", "files")
+        start = "build" if "/cargo-build/" in p else "scratch" if at[1:2] == ["tmp"] else "files"
         got = walk(p, begin + max(budget, 60) * 3, start)   # one very large unit may use three budgets
         took = time.monotonic() - t0
         db.execute("INSERT OR REPLACE INTO unit VALUES(?,?,?,?,?)", (p, project, lane, now(), round(took, 2)))

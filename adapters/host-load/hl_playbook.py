@@ -43,11 +43,14 @@ BOOK = {
     "disk": {
         "*": {
             "look": ["Where the bytes go: `stalls shared` and the folders in the evidence. Temporary files, browser profiles, raw frames and caches are the usual ones.",
+                     "Who `forced a write` (fsync). On ext4 each one writes out all that is new on that disk, and every other writer waits for it. "
+                     "Many small ones, such as one per log line or a browser profile, stop a slow disk at a few MB/s.",
                      "Which disk it is. A disk that is nearly full or out of write cache is slow for everybody, whatever this command does. See `disks` below."],
             "measure": ["`read_bytes` and `write_bytes` in /proc/<pid>/io before and after one run of the command.",
                         "Reads that repeat: the same file read by each lane, or read again because memory ran out in between."],
             "try": ["Write less: pipe frames to the encoder, keep raw data in memory, compress before writing, write a result only when it changed.",
                     "Write elsewhere: put what is thrown away within minutes on a disk with room and fast writes. /dev/shm only for small files, because it is memory.",
+                    "Do not force what may be lost in a power cut: logs, events, caches, test databases (`synchronous=OFF`), throwaway browser profiles.",
                     "Share: hard links or one read-only copy for inputs that every lane needs."],
             "limit": ["The bytes the result itself needs, next to the bytes moved. A command that moves little more than its result is at its limit."]}},
     "gpu": {

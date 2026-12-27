@@ -28,10 +28,10 @@ H = hl_work.HOME
 NOW = 1_800_000_000.0
 
 
-def minute(ts, use, mem_full=0.0, io_full=0.0, cpu=0.0, agents=4, jobs=(), disks=(), wrote=(), gpu_busy=0.0, spill=0.0):
+def minute(ts, use, mem_full=0.0, io_full=0.0, cpu=0.0, agents=4, jobs=(), disks=(), wrote=(), gpu_busy=0.0, spill=0.0, waited=()):
     return {"ts": ts, "busy_s": 60, "seen_s": 60, "cpu_some": cpu, "memory_some": mem_full, "memory_full": mem_full, "io_some": io_full,
             "io_full": io_full, "swapin_mb": 0, "spill_mb": spill, "avail_mb": 1, "gpu_mb": 0, "agents": agents, "gpu_busy_s": gpu_busy, "use": [(*u, 0.0)[:10] for u in use], "jobs": list(jobs),
-            "disks": list(disks), "wrote": list(wrote), "cmds": [("game", "node shot.mjs", "node /x/shot.mjs --all", "/x")]}
+            "disks": list(disks), "wrote": list(wrote), "waited": list(waited), "cmds": [("game", "node shot.mjs", "node /x/shot.mjs --all", "/x")]}
 
 
 def job(ts, lane, seconds, suite="cargo test -p core", who="claude#1", kind="test"):
@@ -93,6 +93,13 @@ class Recorded(unittest.TestCase):
         self.save(minute(NOW, use, mem_full=10, io_full=10), minute(NOW + 60, use, io_full=8, agents=2))
         got = self.found()
         self.assertEqual((got["disk/game/build"]["cost"], got["disk/game/git"]["cost"]), (12.8, 3.2))
+
+    def test_the_disk_brief_names_who_forces_writes_also_from_another_project(self):
+        use = [("game", "a", "build", "cargo build", 1, 0, 0, 300.0, 100.0)]
+        waits = [("web", "b", "browser", "firefox", "forced a write", 40), ("game", "a", "build", "cargo build", "wrote faster than the disk", 9)]
+        self.save(minute(NOW, use, io_full=10, waited=waits), minute(NOW + 60, use, io_full=10, waited=waits))
+        self.assertEqual(self.meter().disk_waits(), {"forced a write": [["firefox", "web", 80]], "wrote faster than the disk": [["cargo build", "game", 18]]})
+        self.assertIn("- forced a write: `firefox` (web) 80\n", hl_brief.brief(self.found()["disk/game/build"], self.meter(), []))
 
     def test_a_command_that_is_spread_over_kinds_of_work_is_added_up(self):
         use = [("game", "a", kind, "python film.py", 1, 0, 0, 100.0, 0) for kind in ("app", "git", "python")] + [("game", "b", "build", "cargo build", 1, 0, 0, 200.0, 0)]
@@ -205,8 +212,13 @@ class Space(unittest.TestCase):
         self.put("data2/worktrees/game/a/node_modules/x/i.js", 5000)
         self.put("data2/orca/game/_evidence/2026-01-01/b/scratch/raw.bin", 5000)
         self.put("data2/loose/file", 5000)
-        got = {os.path.relpath(p, os.path.realpath(self.home)) for p in hl_space.units(str(self.home))}
-        self.assertEqual(got, {"data2/worktrees/game/a", "data2/orca/game/_evidence/2026-01-01/b", "data2/loose"})
+        self.put("fast/cargo-build/game/pool-0/release/game", 5000)
+        (self.home / "data2/cargo-build/game").mkdir(parents=True)
+        (self.home / "data2/cargo-build/game/pool-0").symlink_to(self.home / "fast/cargo-build/game/pool-0")
+        got = {os.path.relpath(p, os.path.realpath(self.home)): w for p, w in hl_space.units(str(self.home)).items()}
+        self.assertEqual(set(got), {"data2/worktrees/game/a", "data2/orca/game/_evidence/2026-01-01/b", "data2/loose",
+                                    "fast/cargo-build/game/pool-0"})
+        self.assertEqual(got["fast/cargo-build/game/pool-0"], ("game", "cargo-build/pool-0"))
         held, _ = hl_space.walk(str(self.home / "data2/worktrees/game/a"))
         self.assertEqual({k: v[1] for k, v in held.items() if v[1]}, {"build": 1, "files": 1, "deps": 1})
 
@@ -330,9 +342,7 @@ class FakeProc(unittest.TestCase):
         self.write(f"{pid}/cgroup", "0::/user.slice/a.scope\n")
 
     def kill(self, pid):
-        for f in (self.root / str(pid)).iterdir():
-            f.unlink()
-        (self.root / str(pid)).rmdir()
+        shutil.rmtree(self.root / str(pid))
 
     def test_disk_bytes_of_a_child_that_ended_are_charged_once(self):
         self.proc(10, 1, "claude", ["claude"])
@@ -351,6 +361,17 @@ class FakeProc(unittest.TestCase):
         self.assertEqual((u[2], u[4], u[7], u[8]), ("node", 5.0, 60.0, 7.0))
         self.assertAlmostEqual(u[5], 1126.4, delta=1)                    # own memory and swap, not the shared file pages
         self.assertEqual((m["gpu_mb"], m["agents"]), (200, 1))
+
+    def test_a_thread_that_stands_still_for_a_disk_is_counted_by_what_it_waits_for(self):
+        self.proc(11, 1, "firefox", ["firefox"])
+        for tid, state, where in ((11, "S", "do_epoll_wait"), (12, "D", "jbd2_log_wait_commit"), (13, "R", "0"), (14, "D", "nvidia_ioctl")):
+            self.write(f"11/task/{tid}/stat", f"{tid} (Quota (IO) 1) {state} 1 0")
+            self.write(f"11/task/{tid}/wchan", where)
+        w = hl_work.Watch(str(self.root), now=lambda: NOW)
+        for _ in range(6):                                               # looks at the first and the sixth tick
+            w.tick()
+        self.assertEqual([r[2:] for r in w.flush()["waited"]], [("desktop", "firefox", "forced a write", 2)])
+        self.assertEqual(w.flush()["waited"], [])
 
     def test_a_spill_is_what_left_memory_and_did_not_go_to_compressed_ram(self):
         zram = "253 0 zram0 0 0 0 0 {0} 0 {1} 0 0 0 0\n259 0 nvme0n1 0 0 0 0 9 0 999999 0 0 0 0\n"
