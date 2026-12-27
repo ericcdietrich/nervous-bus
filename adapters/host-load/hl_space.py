@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS held(path TEXT, kind TEXT, mb REAL, files INTEGER, ne
 CREATE TABLE IF NOT EXISTS big(unit TEXT, path TEXT, kind TEXT, name TEXT, size INTEGER, ino TEXT, links INTEGER,
   mtime REAL, sample TEXT, PRIMARY KEY(unit, path)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS big_same ON big(size, name);
+CREATE TABLE IF NOT EXISTS grew(ts REAL, path TEXT, project TEXT, lane TEXT, kind TEXT, mb REAL);
 """
 
 
@@ -127,7 +128,16 @@ def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.ti
     """Walk the units that need it, the lanes that wrote most first. {"walked", "left", "took_s"}."""
     begin, have = time.monotonic(), units(home)
     known = {p: (seen, took) for p, seen, took in db.execute("SELECT path, seen, took FROM unit")}
+
+    def grew(p, project, lane, new):
+        was = dict(db.execute("SELECT kind, mb FROM held WHERE path=?", (p,)))
+        db.executemany("INSERT INTO grew VALUES(?,?,?,?,?,?)", [
+            (now(), p, project, lane, k, round(new.get(k, 0) - was.get(k, 0), 1))
+            for k in {*was, *new} if abs(new.get(k, 0) - was.get(k, 0)) >= 1])
+
+    db.execute("DELETE FROM grew WHERE ts < ?", (now() - 4 * WEEK,))
     for p in set(known) - set(have):
+        grew(p, *db.execute("SELECT project, lane FROM unit WHERE path=?", (p,)).fetchone(), {})
         for t, col in (("unit", "path"), ("held", "path"), ("big", "unit")):
             db.execute(f"DELETE FROM {t} WHERE {col} = ?", (p,))
     wrote, need = written_since(work_db), []
@@ -151,6 +161,8 @@ def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.ti
         if got is None:
             db.commit()
             continue
+        if known:                                          # the first walk of all finds what was there, not what grew
+            grew(p, project, lane, {k: v[0] / 1e6 for k, v in got[0].items()})
         old = dict(db.execute("SELECT path || ':' || size || ':' || mtime, sample FROM big WHERE unit=?", (p,)))
         db.execute("DELETE FROM held WHERE path=?", (p,))
         db.execute("DELETE FROM big WHERE unit=?", (p,))
@@ -218,6 +230,17 @@ def folders(db, unit, top=5):
         if not best or best[0][1] < 0.7 * sum(held.values()) or not any(p.startswith(best[0][0] + "/") for p, _ in files):
             return [(p, round(mb)) for p, mb in best]
         at = best[0][0]
+
+
+def growth(db, since, top=12):
+    """The folders that gained most between two walks since then, and those that lost most: [[GB, project/kind, folder]]."""
+    try:
+        rows = db.execute("SELECT round(sum(mb) / 1000, 1) gb, project || '/' || kind, path FROM grew WHERE ts > ? "
+                          "GROUP BY path, kind HAVING gb != 0 ORDER BY gb DESC", (since,)).fetchall()
+    except sqlite3.OperationalError:                       # the recorder has not walked since it learned this
+        return {}
+    return {"net_gb": round(sum(r[0] for r in rows), 1), "gained": [list(r) for r in rows if r[0] > 0][:top],
+            "lost": [list(r) for r in rows[::-1] if r[0] < 0][:top]}
 
 
 def cleaners(path=CLEANERS):

@@ -22,6 +22,7 @@ stops, slows or deletes anything.
 | The brief of one finding | `stalls brief <key>` |
 | What do lanes do or keep twice? | `stalls shared` |
 | What fills the disk? | `stalls list --resource space`, then `stalls brief space/<project>/<kind>` |
+| What filled it lately? | `grew` in `stalls list --hours N`: the folders that gained and lost most |
 | Did the earlier fixes hold? | `stalls check` |
 
 A key is `<resource>/<project>/<op>`, or that plus `/<command>`. Resources: memory, disk, cpu, gpu, time, repeat, line, space.

@@ -75,6 +75,7 @@ def main(argv=None):
                     rows.append({k: v for k, v in f.items() if k not in ("worst", "verdict")} if not a.all else f)
         minutes = len(meter.host)
         print(json.dumps({"hours": round(minutes / 60, 1), "disks": meter.disk_state(), "disk_traffic_named": meter.disk_seen(),
+                          "grew": hl_space.growth(meter.space, meter.since) if meter.space else {},
                           "by_command": hl_stalls.by_command(meter), "findings": rows}, indent=1))
         return 0
     if a.do == "next":

@@ -223,6 +223,22 @@ class Space(unittest.TestCase):
         self.assertEqual((c["copies"], round(c["wasted_mb"], 1)), (2, round(big / 1e6, 1)))
         self.assertEqual(hl_space.refresh(self.db, 30, str(self.home), self.home / "none.db")["walked"], 0)   # nothing was written
 
+    def test_a_folder_that_grew_or_went_away_is_named_with_its_size(self):
+        self.put("data2/worktrees/game/a/src/main.rs", 100)
+        walk = lambda: (self.db.execute("UPDATE unit SET seen = 0"), hl_space.refresh(self.db, 30, str(self.home), self.home / "none.db"))
+        walk()
+        self.assertEqual(hl_space.growth(self.db, 0)["gained"], [])      # it was there before the first walk
+        for lane in ("a", "b"):
+            with self.put(f"data2/worktrees/game/{lane}/target/world.bin").open("wb") as f:
+                os.posix_fallocate(f.fileno(), 0, 200_000_000)
+        walk()
+        got = hl_space.growth(self.db, 0)
+        self.assertEqual((got["net_gb"], {(g, k.split("/")[1], os.path.basename(p)) for g, k, p in got["gained"]}),
+                         (0.4, {(0.2, "build", "a"), (0.2, "build", "b")}))
+        shutil.rmtree(self.home / "data2/worktrees/game/b")
+        walk()
+        self.assertEqual(hl_space.growth(self.db, 0)["net_gb"], 0.2)
+
     def test_a_folder_names_its_cleaner_its_keep_mark_and_where_its_bytes_lie(self):
         self.put("data2/worktrees/game/a/scratch/run1/raw.bin", hl_space.BIG + 5)
         self.put("data2/worktrees/game/a/scratch/run1/deep/raw2.bin", hl_space.BIG + 9)
