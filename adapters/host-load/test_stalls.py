@@ -52,7 +52,7 @@ class Recorded(unittest.TestCase):
         db.close()
 
     def meter(self, since=NOW - 86400, until=NOW + 86400):
-        return hl_stalls.Meter(since, until, self.work, self.space)
+        return hl_stalls.Meter(since, until, self.work, self.space, self.tmp / "lines.json")
 
     def found(self, **kw):
         return {f["key"]: f for f in hl_stalls.findings(self.meter(**kw), self.state)}
@@ -69,6 +69,17 @@ class Recorded(unittest.TestCase):
         f = self.found()["memory/game/browser"]
         self.assertEqual((f["cost"], f["share"], f["state"], f["largest"]), (30.0 * 4 * 6, 1.0, "open", 9500.0))
         self.assertEqual(self.found().get("memory/svc/service", {}).get("cost", 0), 0)
+
+    def test_a_wait_in_line_is_charged_to_the_turns_that_ran_meanwhile(self):
+        """`a` films for 100 s. `b` came 80 s before its end and `c` 10 s, and `d` waits 5 s although nobody has the turn."""
+        turn = lambda lane, tool, wait, begin, end: json.dumps({"ts": NOW + end, "who": f"{lane}: {tool} --x", "wait_s": wait, "hold_s": end - begin})
+        (self.tmp / "card.jsonl").write_text("\n".join([
+            turn("a", "film", 0, 0, 100), turn("b", "shot", 80, 100, 110), turn("c", "shot", 20, 110, 111), "torn {", turn("d", "shot", 5, 300, 301)]))
+        (self.tmp / "lines.json").write_text(json.dumps([{"ledger": str(self.tmp / "card.jsonl"), "project": "game", "op": "card"}]))
+        f = self.found()["line/game/card"]
+        self.assertEqual((f["cost"], f["size"]), (105.0, 10.0))
+        self.assertEqual([c[:2] for c in f["commands"]], [["film", 90.0], ["shot", 10.0], ["(nobody)", 5.0]])
+        self.assertIn("What a turn is spent on", hl_brief.brief(f, self.meter(), []))
 
     def test_the_memory_brief_tells_what_spilled_to_a_disk_when_it_stalled(self):
         use = [("game", "a", "browser", "node shot.mjs", 1, 900.0, 0, 0, 0)]
@@ -168,7 +179,7 @@ class Recorded(unittest.TestCase):
     def test_the_command_prints_json_and_refuses_half_a_verdict(self):
         self.shots(time.time() - 3000, 9500)
         env = {**os.environ, "NERVOUS_HOST_WORK_DB": str(self.work), "NERVOUS_HOST_SPACE_DB": str(self.space),
-               "NERVOUS_HOST_STALLS_DB": str(self.tmp / "cli.db")}
+               "NERVOUS_HOST_STALLS_DB": str(self.tmp / "cli.db"), "NERVOUS_HOST_LINES": str(self.tmp / "lines.json")}
         run = lambda *a: subprocess.run([sys.executable, str(HERE / "stalls"), *a], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(json.loads(run("list").stdout)["findings"][0]["key"], "memory/game/browser")
         self.assertIn("# Bring down `memory/game/browser`", run("next", "--by", "lane-a").stdout)

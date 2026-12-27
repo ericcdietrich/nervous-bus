@@ -99,6 +99,18 @@ BOOK = {
             "try": ["The lead runs it once on the lanes' work together. A lane runs only what its own change can reach.",
                     "Key the result by its inputs, so the second lane reads the answer of the first. One build pool for all lanes."],
             "limit": ["The inputs differed each time, shown for a day of runs."]}},
+    "line": {
+        "*": {
+            "look": ["What a turn is spent on. Loading, warm-up and closing often take longer than the work that needs the turn: compare the time of the work itself with the time of the hold.",
+                     "Why turns do not run side by side. The ledger row says what a job waited for. One large job keeps out all that would fit beside each other.",
+                     "What a job books against what it uses, and whether either grew: the same command's peak from day to day."],
+            "measure": ["`wait_s`, `hold_s` and the peak in the line's own ledger (`~/.config/nervous-bus/host-load/lines.json` names it), before and after.",
+                        "One turn, second by second: loading, warm-up, work, closing."],
+            "try": ["Take the turn later and give it back sooner: do everything before and after it that does not need it.",
+                    "Make a turn smaller, so two fit at once: send large data once and in pieces, and free the copy that is not needed.",
+                    "Keep what every turn makes anew, such as built shaders, in a cache that all lanes share and that is not full.",
+                    "One turn for several small jobs of a lane, where each now loads the same things."],
+            "limit": ["The work alone, without loading and closing, is nearly all of the hold, and the size of a job leaves no room for a second."]}},
     "space": {
         "build": {
             "look": ["Whether each lane keeps its own build folder. `stalls shared` lists the files that lie there more than once.",

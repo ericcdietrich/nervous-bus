@@ -24,7 +24,10 @@ stops, slows or deletes anything.
 | What fills the disk? | `stalls list --resource space`, then `stalls brief space/<project>/<kind>` |
 | Did the earlier fixes hold? | `stalls check` |
 
-A key is `<resource>/<project>/<op>`, or that plus `/<command>`. Resources: memory, disk, cpu, gpu, time, repeat, space.
+A key is `<resource>/<project>/<op>`, or that plus `/<command>`. Resources: memory, disk, cpu, gpu, time, repeat, line, space.
+`line` is the wait for something that lanes take turns at, such as one graphics card. A line shows up once its ledger is
+named in `~/.config/nervous-bus/host-load/lines.json`: `[{"ledger": FILE, "project": P, "op": NAME}]`, with one JSON row for
+each turn (`ts`, `who` as `<lane>: <command>`, `wait_s`, `hold_s`).
 
 ## Work on one finding
 

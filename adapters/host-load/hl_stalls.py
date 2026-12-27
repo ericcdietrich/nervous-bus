@@ -18,6 +18,9 @@ gpu       s        seconds the graphics chip with a counter worked, split by eac
                    other page waits its turn meanwhile. Not multiplied, like cpu.
 time      lane-s   how long lanes waited for their own test, build and gate commands
 repeat    lane-s   the part of `time` in which a lane ran the very command that another lane also ran
+line      lane-s   how long jobs stood in line for something that lanes take turns at, such as one graphics card. Each
+                   wait is split over the turns that ran meanwhile, by how long they overlap it. The ledgers of
+                   these lines are named in lines.json (see `turns`).
 space     GB       what the lanes hold on disk
 
 A verdict is an event in stalls.sqlite3. The newest one gives the state:
@@ -34,6 +37,7 @@ import os
 import re
 import sqlite3
 import time
+from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -43,11 +47,12 @@ import hl_work
 
 STATE_DB = Path(os.environ.get("NERVOUS_HOST_STALLS_DB",
                                str(Path.home() / ".local/state/nervous-bus/host-load/stalls.sqlite3")))
-UNIT = {"memory": "lane-s", "disk": "lane-s", "cpu": "s", "gpu": "s", "time": "lane-s", "repeat": "lane-s", "space": "GB"}
+LINES = Path(os.environ.get("NERVOUS_HOST_LINES", str(Path.home() / ".config/nervous-bus/host-load/lines.json")))
+UNIT = {"memory": "lane-s", "disk": "lane-s", "cpu": "s", "gpu": "s", "time": "lane-s", "repeat": "lane-s", "line": "lane-s", "space": "GB"}
 # The size that a verdict is judged by. It does not depend on how often the command ran.
 SIZE = {"memory": ("MB held, 90th percentile of its minutes", 0.9), "disk": ("MB moved per minute, 90th percentile", 0.9),
         "cpu": ("cores in use, median of its minutes", 0.5), "gpu": ("share of the chip, 90th percentile of its minutes", 0.9), "time": ("seconds per run, median", 0.5),
-        "repeat": ("lanes that ran the same command, median", 0.5), "space": ("GB held", 0.5)}
+        "repeat": ("lanes that ran the same command, median", 0.5), "line": ("seconds of one turn, median", 0.5), "space": ("GB held", 0.5)}
 WAITED = ("test", "build", "gate")
 
 
@@ -56,11 +61,32 @@ def pct(values, q):
     return round(v[min(len(v) - 1, int(q * len(v)))], 2) if v else None
 
 
+def turns(since, until, lines=LINES):
+    """[(project, op, what, lane, came, began, ended)] of every line named in lines.json:
+    [{"ledger": <file>, "project": <name>, "op": <name of the line>}]. A ledger has one JSON row for each turn:
+    `ts` (its end), `who` ("<lane>: <command>"), `wait_s` and `hold_s`."""
+    out = []
+    for line in json.loads(lines.read_text()) if lines.is_file() else []:
+        with open(os.path.expanduser(line["ledger"]), errors="replace") as ledger:
+            for row in ledger:
+                try:
+                    r = json.loads(row)
+                    ended = float(r["ts"])
+                    if since < ended <= until:
+                        lane, _, command = r["who"].partition(": ")
+                        began = ended - r["hold_s"]
+                        out.append((line["project"], line["op"], (command.split() or [""])[0], lane, began - r["wait_s"], began, ended))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return sorted(out, key=lambda t: t[-1])
+
+
 class Meter:
     """The recorded minutes of a window, read once."""
 
-    def __init__(self, since, until=None, work_db=hl_work.DEFAULT_DB, space_db=hl_space.DEFAULT_DB):
+    def __init__(self, since, until=None, work_db=hl_work.DEFAULT_DB, space_db=hl_space.DEFAULT_DB, lines=LINES):
         self.since, self.until = since, until or time.time()
+        self.turns = turns(self.since, self.until, lines)
         self.host, self.use, self.jobs, self.disks, self.cmd, self.wrote, self.held, self.space = {}, [], [], [], {}, [], {}, None
         span = (self.since, self.until)
         try:
@@ -120,10 +146,32 @@ class Meter:
                 first = max(lanes, key=lanes.get)
                 for lane, s in lanes.items():
                     out.append(("repeat", project, kind, what, lane, self.until, 0.0 if lane == first else s, len(lanes)))
+        out += self.stood_in_line()
         for (project, kind), r in self.held.items():
             for u in r["units"]:
                 out.append(("space", project, kind, "", u["lane"], self.until, u["mb"] / 1000, u["mb"] / 1000))
         return out
+
+    def stood_in_line(self):
+        """Each turn with the waits that it caused. A wait during which nobody had the turn is charged to `(nobody)`."""
+        cost, lines = defaultdict(float), defaultdict(list)
+        for t in self.turns:
+            lines[t[:2]].append(t)
+        for (project, op), rows in lines.items():
+            ends, longest = [t[6] for t in rows], max(t[6] - t[5] for t in rows)
+            for _, _, _, _, came, began, _ in rows:
+                meanwhile = []
+                for t in rows[bisect_right(ends, came):]:
+                    if t[6] > began + longest:
+                        break
+                    if (both := min(t[6], began) - max(t[5], came)) > 0:
+                        meanwhile.append((t, both))
+                total = sum(both for _, both in meanwhile)
+                for t, both in meanwhile:
+                    cost[t] += (began - came) * both / total
+                if not meanwhile and began > came:
+                    cost[project, op, "(nobody)", "", came, began, began] += began - came
+        return [("line", *t[:4], t[6], c, t[6] - t[5]) for t, c in cost.items()]
 
     def moved(self):
         """{minute: MB that all disks moved}"""
