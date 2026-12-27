@@ -760,8 +760,11 @@ class FakeHearthDecisions(unittest.TestCase):
             # A real ask survives beside a pointer; only it reaches the card.
             self._run_hook("p2", f"Done.\n\n**Needs you:**\n- Answer {a}.\n- Mint the token")
             self.assertEqual(srv.decisions["ny-p2"]["title"], "Mint the token")
-            # A settled or unknown id keeps the item: the pointer has nothing to point at.
-            self._run_hook("p3", f"Done.\n\n**Needs you:**\n- Answer {done}.")
+            # An answered card comes back once with its answer. Listed again, it stays an errand.
+            again = f"Done.\n\n**Needs you:**\n- Answer {done}."
+            self.assertEqual(self._run_hook("p3", again)["decision"], "block")
+            self.assertNotIn("ny-p3", srv.decisions)
+            self._run_hook("p3", again)
             self.assertIn("ny-p3", srv.decisions)
             self._run_hook("p4", "Done.\n\n**Needs you:**\n- Merge branch `growth-state` by hand.")
             self.assertIn("ny-p4", srv.decisions)
@@ -1603,6 +1606,19 @@ class DecisionLink(unittest.TestCase):
             with self.subTest(bullet=bullet):
                 self.assertIsNone(self.stop(bullet, uid=f"linked{n}"))
                 self.assertNotIn("ny-s1", srv.decisions)
+
+    def test_a_listed_card_that_is_answered_blocks_once_with_the_answer(self):
+        self.serve(**{
+            "dec-0123abcd": {"title": "Which door?", "status": "answered", "option_id": "b",
+                             "options": [{"id": "a", "label": "Left"}, {"id": "b", "label": "Right"}]},
+            "dec-0123abce": {"title": "The road", "status": "answered", "answers": {"p": "y"}, "text": "but slower",
+                             "parts": [{"id": "p", "label": "Rain", "options": [{"id": "y", "label": "Yes"}]}]}})
+        bullets = [f"[Card]({VIEWER}{d})" for d in ("dec-0123abcd", "dec-0123abce")]
+        out = self.stop_many(*bullets)
+        self.assertTrue(out["reason"].startswith(ny.ANSWERED_BLOCK_REASON), out["reason"])
+        self.assertIn("- Which door? (dec-0123abcd): Right", out["reason"])
+        self.assertIn("- The road (dec-0123abce): Rain: Yes; but slower", out["reason"])
+        self.assertIsNone(self.stop_many(*bullets))
 
     def test_a_viewer_link_to_any_card_id_counts_as_a_decision(self):
         srv = self.serve(**{"repo-home-7": {}})
