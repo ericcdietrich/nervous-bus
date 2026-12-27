@@ -1,0 +1,9 @@
+[Unit]
+Description=Stop servers and test browsers that agents left behind and nobody used for 12 hours
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/projects/nervous-bus/adapters/host-load/lane-leftovers --apply
+Environment=PYTHONDONTWRITEBYTECODE=1
+Nice=19
+SyslogIdentifier=nervous-lane-leftovers

@@ -55,8 +55,12 @@ each cause (skill: `skills/stalls`).
 - `git-upkeep` (`git-upkeep.timer`, daily) removes a `maintenance.lock` that a killed git left behind and packs the loose objects
   that piled up since. With such a lock git skips its own packing without a word, and every git call gets slower.
 
-Install: copy `systemd/host-work.service`, `systemd/host-space.*` and `systemd/git-upkeep.*` to `~/.config/systemd/user/`, then
-`systemctl --user daemon-reload` and `systemctl --user enable --now host-work.service host-space.timer git-upkeep.timer`.
+- `lane-leftovers` (`lane-leftovers.timer`, twice an hour) stops servers and test browsers whose agent is gone and that nobody
+  used for 12 hours. Without `--apply` it lists them, and those of running agents too. What has to outlive its agent runs as
+  a user unit.
+
+Install: copy `systemd/host-work.service`, `systemd/host-space.*`, `systemd/git-upkeep.*` and `systemd/lane-leftovers.*` to `~/.config/systemd/user/`, then
+`systemctl --user daemon-reload` and `systemctl --user enable --now host-work.service host-space.timer git-upkeep.timer lane-leftovers.timer`.
 
 ## CPU: NOW vs AVG
 
