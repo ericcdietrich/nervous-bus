@@ -48,7 +48,7 @@ class FakeProc:
             "MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 100 kB\nSwapFree: 50 kB\n")
 
     def add(self, pid, comm, ppid=1, argv=(), cwd=None, cgroup="0::/user.slice/user-1000.slice/session-1.scope",
-            uid=1000, ticks=0, start=1000, rss_pages=100, swap_kb=0, io=0, majflt=0, anon_kb=None,
+            uid=1000, ticks=0, start=1000, rss_pages=100, swap_kb=0, io=0, majflt=0, anon_kb=None, shmem_kb=0,
             read_bytes=0, child=0):
         d = self.root / str(pid)
         d.mkdir(parents=True, exist_ok=True)
@@ -56,6 +56,7 @@ class FakeProc:
                           read_bytes=read_bytes, child=child)
         (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + (b"\0" if argv else b""))
         (d / "status").write_text(f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}\nVmSwap:\t{swap_kb} kB\n"
+                                   + f"RssShmem:\t{shmem_kb} kB\n"
                                    + (f"RssAnon:\t{anon_kb} kB\n" if anon_kb is not None else ""))
         (d / "cgroup").write_text(cgroup)
         if cwd is not None:
@@ -122,6 +123,15 @@ class TestParsing(unittest.TestCase):
         out = hl_procs.scrub("curl --token=abc123 -H 'Authorization: Bearer sk_live_" + "x" * 40 + "'")
         self.assertNotIn("abc123", out)
         self.assertNotIn("x" * 40, out)
+
+
+class TestSharedMemory(Base):
+    def test_a_pool_that_many_processes_map_is_not_part_of_any_of_them(self):
+        kb = hl_procs.PAGE // 1024
+        for pid in range(200, 210):
+            self.fp.add(pid, "postgres", rss_pages=1000, shmem_kb=990 * kb)
+        procs = hl_procs.scan(str(self.fp.root))
+        self.assertEqual(sum(procs[pid].rss_bytes for pid in range(200, 210)), 10 * 10 * hl_procs.PAGE)
 
 
 class TestAttribution(Base):

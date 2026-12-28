@@ -42,7 +42,7 @@ class Proc:
     uid: int
     start_ticks: int
     cpu_ticks: int
-    rss_bytes: int
+    rss_bytes: int    # without shared memory: every process that maps a segment would count it again
     swap_bytes: int
     threads: int
     cwd: str          # "" when unreadable
@@ -93,7 +93,7 @@ def parse_stat(raw):
 
 
 def parse_status(raw):
-    out = {"uid": -1, "swap": 0, "anon": -1}
+    out = {"uid": -1, "swap": 0, "anon": -1, "shmem": 0}
     for line in (raw or "").splitlines():
         if line.startswith("Uid:"):
             out["uid"] = int(line.split()[1])
@@ -101,6 +101,8 @@ def parse_status(raw):
             out["swap"] = int(line.split()[1]) * 1024
         elif line.startswith("RssAnon:"):
             out["anon"] = int(line.split()[1]) * 1024
+        elif line.startswith("RssShmem:"):
+            out["shmem"] = int(line.split()[1]) * 1024
     return out
 
 
@@ -156,7 +158,7 @@ def read_proc(pid, proc_root="/proc"):
     cg_raw = _read(base / "cgroup")
     return Proc(pid=pid, ppid=st["ppid"], comm=st["comm"], state=st["state"], uid=status["uid"],
                 start_ticks=st["start"], cpu_ticks=st["utime"] + st["stime"],
-                rss_bytes=st["rss_pages"] * PAGE, swap_bytes=status["swap"], threads=st["threads"],
+                rss_bytes=max(st["rss_pages"] * PAGE - status["shmem"], 0), swap_bytes=status["swap"], threads=st["threads"],
                 cwd=cwd, cmdline=argv, cgroup=cgroup_leaf(cg_raw), io_bytes=io_bytes,
                 majflt=st["majflt"], read_bytes=read_bytes, anon_bytes=status["anon"],
                 cgroup_path=cgroup_path(cg_raw), child_ticks=st["child"])
