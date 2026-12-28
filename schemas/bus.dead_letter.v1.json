@@ -12,8 +12,8 @@
     },
     "failure_reason": {
       "type": "string",
-      "enum": ["malformed_json", "missing_required_field", "unknown_channel", "payload_too_large", "schema_violation", "delivery_failed"],
-      "description": "Why the event was dead-lettered"
+      "enum": ["malformed_json", "missing_required_field", "unknown_channel", "payload_too_large", "schema_violation", "delivery_failed", "handler_failed"],
+      "description": "Why the event was dead-lettered. handler_failed: one consumer group used up its deliveries. Other groups may have handled the event, so never republish it."
     },
     "original_payload_excerpt": {
       "type": "string",
@@ -25,6 +25,11 @@
       "description": "Specific validation error message if failure_reason=schema_violation"
     },
     "original_source": { "type": "string" },
-    "retry_count": { "type": "integer", "minimum": 0, "default": 0 }
+    "retry_count": { "type": "integer", "minimum": 0, "default": 0 },
+    "original_id": { "type": "string", "description": "Envelope id of the failed event" },
+    "stream": { "type": "string", "description": "handler_failed: the Redis stream it was read from" },
+    "stream_id": { "type": "string", "description": "handler_failed: its entry id in that stream" },
+    "consumer_group": { "type": "string", "description": "handler_failed: the group that gave up" },
+    "error": { "type": "string", "maxLength": 500, "description": "handler_failed: the handler's last error" }
   }
 }

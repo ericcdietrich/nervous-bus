@@ -120,16 +120,21 @@ func (p *Publisher) publish(ctx context.Context, channel string, data any, opts 
 	return p.write(ctx, env, string(raw), lim.MaxLen)
 }
 
-// write XADDs one envelope to nbus:<channel> (capped at typedMaxLen) and to
-// the nbus:all fanout stream. It applies no size policy; callers do.
-func (p *Publisher) write(ctx context.Context, env Envelope, raw string, typedMaxLen int64) error {
-	values := map[string]any{
+// entryValues is the stream entry for one envelope.
+func entryValues(env Envelope, raw string) map[string]any {
+	return map[string]any{
 		"_raw":      raw,
 		"type":      env.Type,
 		"source":    env.Source,
 		"timestamp": env.Time,
 		"event_id":  env.ID,
 	}
+}
+
+// write XADDs one envelope to nbus:<channel> (capped at typedMaxLen) and to
+// the nbus:all fanout stream. It applies no size policy; callers do.
+func (p *Publisher) write(ctx context.Context, env Envelope, raw string, typedMaxLen int64) error {
+	values := entryValues(env, raw)
 
 	typedStream := "nbus:" + env.Type
 	if err := p.rdb.XAdd(ctx, &redis.XAddArgs{

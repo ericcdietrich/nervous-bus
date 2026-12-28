@@ -42,8 +42,10 @@ Durable drain (consumer group):
 
 Retry policy:
   - ``failure_reason`` in NON_RETRYABLE_REASONS (``schema_violation``,
-    ``malformed_json``, ``missing_type``, ``missing_required_field``) →
-    quarantine, no retry. These all mean the emitter/payload is wrong, not
+    ``malformed_json``, ``missing_type``, ``missing_required_field``,
+    ``handler_failed``) →
+    quarantine, no retry. ``handler_failed`` was already retried by its
+    consumer group. The others mean the emitter/payload is wrong, not
     the bus — redelivering the same bytes just re-fails the same way. (The
     latter three were added after a 2026-07 incident where retrying
     ``event_type=UNKNOWN`` / non-JSON excerpts caused a self-amplifying
@@ -128,6 +130,9 @@ NON_RETRYABLE_REASONS = {
     "malformed_json",
     "missing_type",
     "missing_required_field",
+    # One consumer group gave up after its own retries. A republish would reach
+    # every group again under a new id, and fail again in this one.
+    "handler_failed",
 }
 
 NBUS_ROOT = Path(__file__).parent.parent.parent

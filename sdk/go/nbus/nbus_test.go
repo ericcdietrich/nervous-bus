@@ -141,7 +141,8 @@ func TestPublish_NilPublisherIsNoOp(t *testing.T) {
 }
 
 func TestDispatch_DecodesAndRoutesByPattern(t *testing.T) {
-	sub := NewSubscriber(nil, Config{}, discardLogger())
+	rdb, _ := newMiniredis(t)
+	sub := NewSubscriber(rdb, Config{Group: "g"}, discardLogger())
 
 	var got Envelope
 	hits := 0
@@ -158,7 +159,7 @@ func TestDispatch_DecodesAndRoutesByPattern(t *testing.T) {
 
 	env, _ := NewEnvelope("/op", "loom.lifecycle.started.v1", map[string]string{"reason": "test"})
 	raw, _ := json.Marshal(env)
-	sub.dispatch(context.Background(), redis.XMessage{ID: "1-0", Values: map[string]any{"_raw": string(raw)}})
+	sub.processMessage(context.Background(), "nbus:all", redis.XMessage{ID: "1-0", Values: map[string]any{"_raw": string(raw)}})
 
 	if hits != 1 || got.Type != "loom.lifecycle.started.v1" {
 		t.Fatalf("matching handler hits=%d type=%q", hits, got.Type)
@@ -169,27 +170,29 @@ func TestDispatch_DecodesAndRoutesByPattern(t *testing.T) {
 }
 
 func TestDispatch_MalformedRawSkipped(t *testing.T) {
-	sub := NewSubscriber(nil, Config{}, discardLogger())
+	rdb, _ := newMiniredis(t)
+	sub := NewSubscriber(rdb, Config{Group: "g"}, discardLogger())
 	hits := 0
 	sub.On("#", func(_ context.Context, _ Envelope) error { hits++; return nil })
 
 	// Must not panic and must not invoke handlers on undecodable payload.
-	sub.dispatch(context.Background(), redis.XMessage{ID: "1-0", Values: map[string]any{"_raw": "{not-json"}})
-	sub.dispatch(context.Background(), redis.XMessage{ID: "2-0", Values: map[string]any{"nope": "x"}})
+	sub.processMessage(context.Background(), "nbus:all", redis.XMessage{ID: "1-0", Values: map[string]any{"_raw": "{not-json"}})
+	sub.processMessage(context.Background(), "nbus:all", redis.XMessage{ID: "2-0", Values: map[string]any{"nope": "x"}})
 	if hits != 0 {
 		t.Fatalf("handler fired %d times on malformed/missing payload", hits)
 	}
 }
 
 func TestDispatch_PayloadKeyFallback(t *testing.T) {
-	sub := NewSubscriber(nil, Config{}, discardLogger())
+	rdb, _ := newMiniredis(t)
+	sub := NewSubscriber(rdb, Config{Group: "g"}, discardLogger())
 	hits := 0
 	sub.On("#", func(_ context.Context, _ Envelope) error { hits++; return nil })
 
 	env, _ := NewEnvelope("/x", "bus.notify.v1", nil)
 	raw, _ := json.Marshal(env)
 	// Legacy "payload" key must still decode for mixed-deploy safety.
-	sub.dispatch(context.Background(), redis.XMessage{ID: "1-0", Values: map[string]any{"payload": string(raw)}})
+	sub.processMessage(context.Background(), "nbus:all", redis.XMessage{ID: "1-0", Values: map[string]any{"payload": string(raw)}})
 	if hits != 1 {
 		t.Fatalf("payload fallback did not dispatch; hits=%d", hits)
 	}
@@ -198,8 +201,7 @@ func TestDispatch_PayloadKeyFallback(t *testing.T) {
 // A crashed consumer leaves an entry in the PEL forever (XReadGroup delivered
 // it, but XAck never ran). reapStale must reclaim it via XAUTOCLAIM once it
 // has been idle past ReapMinIdle, and run it through the exact same
-// dispatch+XAck path as a normal read — proving the recovery path is
-// additive and doesn't require any change to how live entries are handled.
+// path as a normal read.
 func TestReapStale_ReclaimsOrphanedPELEntry(t *testing.T) {
 	rdb, mr := newMiniredis(t)
 

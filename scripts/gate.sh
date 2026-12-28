@@ -30,6 +30,7 @@ stages=(
   "python3 -m unittest discover -s adapters/gate-receipt -p test_*.py"
   "python3 -m pytest -q -p no:cacheprovider adapters/grove adapters/lessons adapters/test-lens"
   "python3 tools/setup.py test"
+  "go -C sdk/go test -race ./..."
 )
 pids=()
 for i in "${!stages[@]}"; do

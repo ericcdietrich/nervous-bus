@@ -155,11 +155,25 @@ sub.Run(ctx) // blocks until ctx is cancelled
 
 `Run` creates the consumer group if it doesn't exist, reclaims anything
 orphaned in the pending-entries list (PEL) from a prior crash before reading
-new entries, then loops on `XREADGROUP` — dispatching each entry to every
-handler whose pattern matches and XACKing it, regardless of handler error.
-A periodic sweep (every `nbus.ReapInterval`, default 30s) re-runs the
-XAUTOCLAIM reclaim so entries orphaned by a consumer that crashes mid-loop
-don't leak in the PEL forever.
+new entries, then loops on `XREADGROUP`, dispatching each entry to every
+handler whose pattern matches.
+
+### Delivery guarantee: at least once, with retries
+
+- An entry is acknowledged only when every matching handler has succeeded.
+- When a handler fails, or its process dies, the entry stays pending. The sweep
+  (every `ReapInterval`) delivers it again once it has been idle for `ReapMinIdle`.
+- Handlers that already succeeded are not called again for the same event id.
+  The group remembers them for `HandledTTL` in `nbus:handled:<stream>:<group>:<event id>`,
+  so a second copy of an event is dropped too.
+- After `MaxDeliveries` the entry goes to `nbus:bus.dead_letter` with
+  `failure_reason: "handler_failed"`, the last error, and the stream and entry id.
+  The dead letter and the XACK are one transaction. Nothing replays it by itself.
+
+This is not exactly once. A crash after a handler's side effect and before the
+record of it repeats the call. An effect that must happen once needs its own
+guard, for example a unique key on `env.ID`. A retry can also arrive after newer
+events, so a handler for commands should compare `env.Time`.
 
 ### Pattern matching
 
@@ -175,6 +189,8 @@ const (
     ReapMinIdle   = 2 * time.Minute  // idle time before an entry is reclaimable
     ReapInterval  = 30 * time.Second // periodic sweep cadence inside Run
     ReapBatchSize = 100              // XAUTOCLAIM COUNT per sweep
+    MaxDeliveries = 5                // deliveries before an entry is dead-lettered
+    HandledTTL    = 24 * time.Hour   // how long finished handlers are remembered
 )
 ```
 
@@ -191,8 +207,8 @@ go vet ./...
 go test ./...
 ```
 
-Tests use [`miniredis`](https://github.com/alicebob/miniredis) — no real
-Redis required. They follow `tachyonac-engine`'s `internal/nbus/nbus_test.go`
+Most tests use [`miniredis`](https://github.com/alicebob/miniredis). The delivery
+tests start a private `valkey-server` or `redis-server` and skip without one. They follow `tachyonac-engine`'s `internal/nbus/nbus_test.go`
 conventions, including the three reaper tests that pin down the additive,
 non-racing nature of PEL recovery:
 
@@ -231,5 +247,3 @@ non-racing nature of PEL recovery:
 - Schema validation against `schemas/*.json` at publish time (the shell SDK
   and `redis-mirror` validate; this SDK does not yet — open a bead if a
   consumer needs it enforced client-side).
-- Dead-letter routing to `nbus:bus.dead_letter` on handler error (handlers
-  currently own their own error/retry strategy).

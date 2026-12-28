@@ -123,6 +123,14 @@ class TestConsumerGroupDrain(unittest.TestCase):
         self.assertEqual(summary["by_channel"][0]["channel"], "hearth.ember.insight.v1")
         self.assertEqual(summary["by_channel"][0]["failure_reason"], "schema_violation")
 
+    def test_handler_failure_is_kept_and_never_republished(self):
+        fields = _fake_dead_letter_fields("job.created", "handler_failed", '{"n": 1}')
+        dlq.process_entry(self.conn, "3-1", fields, self.quarantine_path, self.jsonl_dir, self.tracker)
+        row = self.conn.execute("SELECT * FROM dead_letters").fetchone()
+        self.assertIsNone(row["next_retry_at"])
+        self.assertIsNotNone(row["quarantined_at"])
+        self.assertIn("job.created", self.quarantine_path.read_text())
+
     def test_jsonl_never_contains_more_than_written_excerpt_field_shape(self):
         # Redaction check: the sink stores original_payload_excerpt (as designed —
         # it's private ~/.cache, matching the existing quarantine archive), but
