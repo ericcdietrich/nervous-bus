@@ -163,6 +163,8 @@ handler whose pattern matches.
 - An entry is acknowledged only when every matching handler has succeeded.
 - When a handler fails, or its process dies, the entry stays pending. The sweep
   (every `ReapInterval`) delivers it again once it has been idle for `ReapMinIdle`.
+- A handler that returns `nbus.Permanent(err)` says that no retry can help. The
+  entry is dead-lettered at once, unless another handler still needs its retry.
 - Handlers that already succeeded are not called again for the same event id.
   The group remembers them for `HandledTTL` in `nbus:handled:<stream>:<group>:<event id>`,
   so a second copy of an event is dropped too.

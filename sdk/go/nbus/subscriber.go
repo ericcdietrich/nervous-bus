@@ -19,7 +19,23 @@ import (
 // again for the same event id, but a crash between its side effect and the
 // record of it does repeat the call, so an effect that must happen once needs
 // its own guard (a unique key on env.ID). A retry can arrive after newer events.
+// Return Permanent(err) for a failure that a retry cannot fix.
 type Handler func(ctx context.Context, env Envelope) error
+
+// Permanent marks err as one that every retry would repeat, such as a payload
+// that does not decode or a name nobody registered. The event is dead-lettered
+// at once, unless another handler of the same event still needs a retry.
+// Permanent(nil) is nil.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanentError{err}
+}
+
+type permanentError struct{ error }
+
+func (e permanentError) Unwrap() error { return e.error }
 
 // Subscriber consumes events from a nervous-bus Redis Stream using a
 // consumer group, so multiple replicas can share the work while each event
@@ -246,6 +262,7 @@ func (s *Subscriber) processMessage(ctx context.Context, stream string, msg redi
 	}
 	var done []any
 	var failure error
+	retry := false
 	for _, r := range matched {
 		if _, ok := handled[r.key]; ok {
 			continue
@@ -254,6 +271,8 @@ func (s *Subscriber) processMessage(ctx context.Context, stream string, msg redi
 			s.logger.Warn("nbus: handler error",
 				"channel", env.Type, "pattern", r.pattern, "event_id", env.ID, "err", err)
 			failure = errors.Join(failure, err)
+			var permanent permanentError
+			retry = retry || !errors.As(err, &permanent)
 			continue
 		}
 		done = append(done, r.key)
@@ -265,7 +284,7 @@ func (s *Subscriber) processMessage(ctx context.Context, stream string, msg redi
 	if failure == nil || ctx.Err() != nil {
 		return
 	}
-	if n := s.deliveries(settleCtx, stream, msg.ID); n >= MaxDeliveries {
+	if n := s.deliveries(settleCtx, stream, msg.ID); !retry || n >= MaxDeliveries {
 		s.deadLetter(settleCtx, stream, msg, env, raw, "handler_failed", failure, n)
 	}
 }

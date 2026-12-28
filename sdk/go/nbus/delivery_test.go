@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os/exec"
 	"testing"
@@ -143,6 +144,62 @@ func TestFailedHandlerIsRetriedAndFinishedOnesAreNot(t *testing.T) {
 	}
 	if dl := handlerDeadLetters(t, rdb); len(dl) != 0 {
 		t.Errorf("dead letters = %+v, want none", dl)
+	}
+}
+
+func TestPermanentFailureIsDeadLetteredWithoutARetry(t *testing.T) {
+	rdb := newValkey(t)
+	sub := newTestSubscriber(t, rdb)
+	calls := 0
+	sub.On("job.*", func(context.Context, Envelope) error {
+		calls++
+		return fmt.Errorf("pause: %w", Permanent(errors.New("no such layer")))
+	})
+	publish(t, rdb, "job.created")
+
+	deliver(t, sub)
+	reap(t, sub)
+	if calls != 1 {
+		t.Errorf("handler ran %d times, want 1", calls)
+	}
+	if n := len(pendingEntries(t, rdb)); n != 0 {
+		t.Errorf("pending = %d, want 0", n)
+	}
+	dl := handlerDeadLetters(t, rdb)
+	if len(dl) != 1 || dl[0].RetryCount != 0 || dl[0].Error != "pause: no such layer" {
+		t.Errorf("dead letters = %+v, want one with no retries and the handler's error", dl)
+	}
+}
+
+func TestPermanentFailureDoesNotCancelAnotherHandlersRetry(t *testing.T) {
+	rdb := newValkey(t)
+	sub := newTestSubscriber(t, rdb)
+	flaky := 0
+	sub.On("job.*", func(context.Context, Envelope) error {
+		if flaky++; flaky == 1 {
+			return errors.New("database away")
+		}
+		return nil
+	})
+	sub.On("job.*", func(context.Context, Envelope) error { return Permanent(errors.New("bad payload")) })
+	publish(t, rdb, "job.created")
+
+	deliver(t, sub)
+	if n := len(pendingEntries(t, rdb)); n != 1 {
+		t.Fatalf("pending while one handler can still succeed = %d, want 1", n)
+	}
+	reap(t, sub)
+	if flaky != 2 {
+		t.Errorf("flaky handler ran %d times, want 2", flaky)
+	}
+	if dl := handlerDeadLetters(t, rdb); len(dl) != 1 || dl[0].Error != "bad payload" {
+		t.Errorf("dead letters = %+v, want one for the permanent failure", dl)
+	}
+}
+
+func TestPermanentKeepsNil(t *testing.T) {
+	if err := Permanent(nil); err != nil {
+		t.Errorf("Permanent(nil) = %v", err)
 	}
 }
 
