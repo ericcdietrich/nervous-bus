@@ -52,7 +52,7 @@ Only messages belonging to `<run>` are consumed. Output is one of:
 {"state": "escalation", "body": "Blocked: missing dependency"}
 ```
 
-On `done`, `wait` closes the worker's terminal so the agent process ends. The worktree and branch stay. `released` says whether the close worked. Pass `--keep-worker` to send the same worker another task. An `escalation` whose body carries a plan quota message also has `quotaResetsIn`, for example `"125h34m43s"`.
+On `done`, `wait` closes the worker's terminal so the agent process ends. The worktree and branch stay. `released` says whether the close worked. Pass `--keep-worker` to send the same worker another task. An `escalation` whose body carries a plan quota message also has `quotaResetsIn`, for example `"125h34m43s"`. `wait` closes agy's feedback survey by itself when it holds back a message. If the dispatch has already failed on it, the `escalation` has `surveyClosed: true`, and you send your message again.
 
 ### `reply`
 

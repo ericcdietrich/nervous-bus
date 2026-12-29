@@ -516,6 +516,52 @@ def test_wait_escalation_exits_1(tmp_path: Path) -> None:
     }
 
 
+SURVEY = "● How's the CLI experience so far? 1 good 2 fine 3 bad 0 skip"
+
+
+def _wait_on_survey(tmp_path: Path, body: str, screen: str) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    _, log_path, env = _write_fake_orca(
+        tmp_path,
+        {
+            "orchestration check": {
+                "ok": True,
+                "result": {"messages": [{"id": "m", "run_id": "run_s", "type": "escalation", "body": body}]},
+            },
+            "orchestration worker-list": {
+                "ok": True,
+                "result": {"workers": [{"dispatchId": "ctx_s", "terminal": "term_s", "state": "ready"}]},
+            },
+            "terminal read": {"ok": True, "result": {"terminal": {"tail": screen.splitlines()}}},
+            "terminal send": {"ok": True, "result": {}},
+        },
+    )
+    proc = _run_cli(["wait", "run_s"], env)
+    return proc, [c for c in _read_calls(log_path) if c[:2] == ["terminal", "send"]]
+
+
+def test_wait_closes_the_survey_that_holds_a_message(tmp_path: Path) -> None:
+    proc, sent = _wait_on_survey(tmp_path, "dispatch:ctx_s is showing agy's feedback survey; delivery is held", SURVEY)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {"state": "pending"}
+    assert len(sent) == 1
+    assert sent[0][sent[0].index("--terminal") + 1] == "term_s"
+    assert sent[0][sent[0].index("--text") + 1] == "\x1b"
+
+
+def test_wait_never_sends_escape_to_a_working_agent(tmp_path: Path) -> None:
+    proc, sent = _wait_on_survey(tmp_path, "dispatch:ctx_s is showing agy's feedback survey; delivery is held", "Running tests")
+    assert proc.returncode == 1
+    assert json.loads(proc.stdout)["state"] == "escalation"
+    assert sent == []
+
+
+def test_wait_reports_a_dispatch_that_died_on_the_survey(tmp_path: Path) -> None:
+    proc, sent = _wait_on_survey(tmp_path, f"never became ready. Worker's screen:\n{SURVEY}", SURVEY)
+    assert proc.returncode == 1
+    assert json.loads(proc.stdout)["surveyClosed"] is True
+    assert len(sent) == 1
+
+
 def test_wait_ignores_messages_from_other_runs(tmp_path: Path) -> None:
     _, log_path, env = _write_fake_orca(
         tmp_path,

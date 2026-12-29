@@ -28,6 +28,7 @@ DEFAULT_AGENT = "antigravity"
 DEFAULT_WAIT_TIMEOUT = "9m"
 MAX_WAIT_MS = 590_000  # 9m50s hard cap so 10-minute shell tools never kill wait
 WAIT_TYPES = "worker_done,question,escalation"
+AGY_SURVEY = "How's the CLI experience"
 
 _SETTLED_WORKER_STATES = {"succeeded", "failed", "stopped", "abandoned", "released"}
 
@@ -479,6 +480,21 @@ def _terminal_screen(terminal: str) -> str:
     return str(tail or "")
 
 
+def _close_survey(run_id: str) -> bool:
+    """Close agy's feedback survey, which holds back every message to the worker.
+
+    Escape would interrupt a working agent, so it is sent only while the survey is on the screen.
+    """
+    try:
+        terminal = str((_primary_worker(run_id) or {}).get("terminal") or "")
+        if AGY_SURVEY not in _terminal_screen(terminal):
+            return False
+        run_orca(["terminal", "send", "--terminal", terminal, "--text", "\x1b", "--json"])
+    except (OrcaUnreachableError, OrcaCommandError):
+        return False
+    return True
+
+
 def _emit(data: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(data) + "\n")
     sys.stdout.flush()
@@ -716,7 +732,14 @@ def cmd_wait(ns: argparse.Namespace) -> int:
     esc_msg = next((m for m in messages if m.get("type") == "escalation"), None)
     if esc_msg is not None:
         body = str(esc_msg.get("body") or esc_msg.get("subject") or "")
+        if "feedback survey" in body and _close_survey(ns.run):
+            # Orca only holds the message, and delivers it now.
+            _emit({"state": "pending"})
+            return EXIT_OK
         out: dict[str, Any] = {"state": "escalation", "body": body}
+        if AGY_SURVEY in body:
+            # The dispatch has failed: close the survey, and the caller sends its message again.
+            out["surveyClosed"] = _close_survey(ns.run)
         resets_in = _quota_reset(body)
         if resets_in:
             out["quotaResetsIn"] = resets_in
