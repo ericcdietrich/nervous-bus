@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -205,6 +206,18 @@ class Space(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data * size)
         return p
+
+    def test_a_cleared_folder_is_measured_again_and_a_slow_list_leaves_time_to_walk(self):
+        raw = "data2/worktrees/game/a/scratch/raw.bin"
+        self.put(raw, 120 << 20)
+        again = lambda budget=30: hl_space.refresh(self.db, budget, str(self.home), self.home / "none.db")["walked"]
+        again()
+        self.assertEqual(again(), 0)
+        os.unlink(self.home / raw)
+        listed = hl_space.units
+        with mock.patch.object(hl_space, "units", lambda home: (time.sleep(.3), listed(home))[1]):
+            self.assertEqual(again(.2), 1)
+        self.assertEqual(sum(r["mb"] for (_, kind), r in hl_space.holdings(self.db).items() if kind == "scratch"), 0)
 
     def test_units_do_not_overlap_and_kinds_are_told_apart(self):
         self.put("data2/worktrees/game/a/target/debug/lib.rlib", 9000)

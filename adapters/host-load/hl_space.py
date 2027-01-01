@@ -124,6 +124,15 @@ def written_since(work_db):
         return []
 
 
+def gone(db):
+    """folder -> MB of its large files that are no longer there. A cleaner takes them, and its lane writes nothing then."""
+    out = defaultdict(float)
+    for unit, path, size in db.execute("SELECT unit, path, size FROM big WHERE size >= ?", (BIG * 4,)):
+        if not os.path.lexists(path):
+            out[unit] += size / 1e6
+    return out
+
+
 def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.time):
     """Walk the units that need it, the lanes that wrote most first. {"walked", "left", "took_s"}."""
     begin, have = time.monotonic(), units(home)
@@ -140,21 +149,23 @@ def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.ti
         grew(p, *db.execute("SELECT project, lane FROM unit WHERE path=?", (p,)).fetchone(), {})
         for t, col in (("unit", "path"), ("held", "path"), ("big", "unit")):
             db.execute(f"DELETE FROM {t} WHERE {col} = ?", (p,))
-    wrote, need = written_since(work_db), []
+    wrote, lost, need = defaultdict(list), gone(db), []
+    for ts, project, lane, mb in written_since(work_db):
+        wrote[project, lane].append((ts, mb))
     for p, (project, lane) in have.items():
         seen = known.get(p, (0, 0))[0]
-        mb = sum(w[3] for w in wrote if w[0] > seen and (w[1], w[2]) == (project, lane))
+        mb = lost.get(p, 0) + sum(w for ts, w in wrote[project, lane] if ts > seen)
         if seen == 0 or mb >= 100 or now() - seen > WEEK:
             need.append((-mb, seen, p, project, lane))
     need.sort(key=lambda n: n[:2])                         # equal ones stay in the order of UNITS: lanes first
-    walked = 0
+    walked, listed = 0, time.monotonic()                   # on a busy disk the list alone can take the whole budget
     for _, _, p, project, lane in need:
-        if time.monotonic() - begin >= budget:
+        if time.monotonic() - listed >= budget:
             break
         t0 = time.monotonic()
         at = os.path.relpath(p, home).split("/")
         start = "build" if "/cargo-build/" in p else "scratch" if at[1:2] == ["tmp"] else "files"
-        got = walk(p, begin + max(budget, 60) * 3, start)   # one very large unit may use three budgets
+        got = walk(p, listed + max(budget, 60) * 3, start)   # one very large unit may use three budgets
         took = time.monotonic() - t0
         db.execute("INSERT OR REPLACE INTO unit VALUES(?,?,?,?,?)", (p, project, lane, now(), round(took, 2)))
         walked += 1
@@ -171,7 +182,7 @@ def refresh(db, budget=120.0, home=HOME, work_db=hl_work.DEFAULT_DB, now=time.ti
         db.executemany("INSERT OR REPLACE INTO big VALUES(?,?,?,?,?,?,?,?,?)", [
             (p, f, k, n, s, i, links, m, old.get(f"{f}:{s}:{m}")) for f, k, n, s, i, links, m in got[1]])
         db.commit()
-    wasted = sum(c["wasted_mb"] for c in copies(db, read_s=max(10.0, budget - (time.monotonic() - begin))))
+    wasted = sum(c["wasted_mb"] for c in copies(db, read_s=max(10.0, budget - (time.monotonic() - listed))))
     return {"walked": walked, "left": len(need) - walked, "units": len(have), "copies_gb": round(wasted / 1000, 1),
             "took_s": round(time.monotonic() - begin, 1)}
 
