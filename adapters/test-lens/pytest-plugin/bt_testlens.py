@@ -5,14 +5,18 @@ A sampling thread looks at the main thread's stack 50 times a second and notes t
 `seen` is evidence of what ran, weighted towards what takes time. It misses quick functions; it never guesses.
 Stdlib only, any Python from 3.8. Every fault here is swallowed: a test run must not fail over its own record.
 """
+import faulthandler
 import json
 import os
+import re
 import sys
+import tempfile
 import threading
 import time
 
 LIST_ALL, LIST_MS = 200, 5.0
 PERIOD = 0.02
+CALL = re.compile(r'  File "(.*)", line \S+ in (.*)')
 
 
 class Lens:
@@ -21,34 +25,41 @@ class Lens:
         self.start, self.t0 = time.time(), time.perf_counter()
         self.ms, self.bad, self.order, self.seen = {}, {}, [], {}
         self.now, self.main, self.live = None, threading.main_thread().ident, True
-        self.names = {}                      # code object -> "file:function", or None outside the repo
+        self.names = {}                      # (file, function) -> "file:function", or None outside the repo
         threading.Thread(target=self.sample, name="bt-testlens", daemon=True).start()
 
-    def label(self, code):
-        if code not in self.names:
-            f = code.co_filename
+    def label(self, call):
+        if call not in self.names:
+            f, function = call
             inside = f.startswith(self.root + os.sep) and "site-packages" not in f and "/.venv/" not in f
             base = os.path.basename(f)
             test = base.startswith("test_") or base.endswith("_test.py") or base == "conftest.py"
-            self.names[code] = (os.path.relpath(f, self.root) + ":" + code.co_name) if inside and not test else None
-        return self.names[code]
+            self.names[call] = (os.path.relpath(f, self.root) + ":" + function) if inside and not test else None
+        return self.names[call]
+
+    def stack(self, out):
+        """The calls of the main thread. faulthandler only reads them. sys._current_frames() makes an object for
+        each call, and on Python 3.11 that crashed the tests it looked at."""
+        out.seek(0)
+        out.truncate()
+        faulthandler.dump_traceback(out, all_threads=True)
+        out.seek(0)
+        mine = re.search(r"hread 0x0*%x .*\n((?:  .*\n)*)" % self.main, out.read())
+        return CALL.findall(mine.group(1)) if mine else []
 
     def sample(self):
-        while self.live:
-            time.sleep(PERIOD)
-            test = self.now
-            if test is None:
-                continue
-            try:
-                frame = sys._current_frames().get(self.main)
-                while frame is not None:
-                    name = self.label(frame.f_code)
-                    if name:
+        with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out:
+            while self.live:
+                time.sleep(PERIOD)
+                test = self.now
+                if test is None:
+                    continue
+                try:
+                    for name in filter(None, map(self.label, self.stack(out))):
                         hits = self.seen.setdefault(test, {})
                         hits[name] = hits.get(name, 0) + 1
-                    frame = frame.f_back
-            except Exception:
-                return
+                except Exception:
+                    return
 
     def pytest_runtest_logstart(self, nodeid, location):
         self.now = nodeid
