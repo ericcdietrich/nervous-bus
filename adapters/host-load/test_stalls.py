@@ -156,7 +156,7 @@ class Recorded(unittest.TestCase):
     def test_a_limit_stays_quiet_until_it_is_worse_than_it_was(self):
         self.shots(NOW, 5000)
         key = "memory/game/browser"
-        hl_stalls.settle(self.state, key, "limit", {"why": "the scene itself", "best": 4800, "tried": "a; b", "unless": "a smaller scene"},
+        hl_stalls.settle(self.state, key, "limit", {"why": "the scene itself", "best": 4800, "tried": "a; b", "unless": "a smaller scene", "rewrite": "one page for all: same"},
                          self.meter(), now=lambda: NOW + 1000)
         self.shots(NOW + 2000, 4900)
         self.assertEqual(self.found()[key]["state"], "limit")
@@ -164,7 +164,7 @@ class Recorded(unittest.TestCase):
         self.assertEqual(self.found()[key]["state"], "worse")
 
     def test_a_verdict_without_its_proof_is_refused(self):
-        for verdict, given in (("fixed", {"did": "x"}), ("limit", {"why": "x", "best": 1, "tried": "y"}), ("wrong", {"why": "x"}), ("taken", {})):
+        for verdict, given in (("fixed", {"did": "x"}), ("limit", {"why": "x", "best": 1, "tried": "y", "unless": "z"}), ("wrong", {"why": "x"}), ("taken", {})):
             with self.assertRaises(ValueError):
                 hl_stalls.settle(self.state, "memory/game/browser", verdict, given)
         with self.assertRaises(ValueError):
@@ -173,7 +173,7 @@ class Recorded(unittest.TestCase):
     def test_the_brief_holds_the_evidence_what_is_known_and_how_to_close_it(self):
         self.shots(NOW, 9500)
         hl_stalls.settle(self.state, "memory/other/browser", "fixed", {"did": "closed idle workers", "after": 1400, "before": 2400}, None)
-        hl_stalls.settle(self.state, "memory/other/blender", "limit", {"why": "no", "best": 1, "tried": "x", "unless": "y"}, None)
+        hl_stalls.settle(self.state, "memory/other/blender", "limit", {"why": "no", "best": 1, "tried": "x", "unless": "y", "rewrite": "z"}, None)
         text = hl_brief.brief(self.found()["memory/game/browser"], self.meter(), hl_stalls.events(self.state))
         for part in ("node /x/shot.mjs --all", "closed idle workers (2400 to 1400)", "stalls settle 'memory/game/browser' fixed", "limit --why",
                      hl_playbook.BOOK["memory"]["browser"]["look"][0]):

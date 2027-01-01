@@ -35,18 +35,21 @@ each turn (`ts`, `who` as `<lane>: <command>`, `wait_s`, `hold_s`).
 1. Read the brief. It has the commands, lanes, folders, worst minutes, where to look, and what earlier work on
    the same kind of cause found.
 2. Reproduce the size with one run of the command. The brief names the unit.
-3. Find what sets the size, and change that. The same result has to cost less. Fewer agents, a skipped check or
+3. Find what sets the size, and change that. Ask first if it is the shape of our own code (one huge crate, file or
+   process). Then write the new shape at once and revert it if it does not pay: that is cheaper than a study. The same result has to cost less. Fewer agents, a skipped check or
    a lower priority is no fix.
 4. Run the same command again, land the change, and write the verdict:
 
 ```bash
 stalls settle '<key>' fixed --did "<what changed>" --after <size> --commit <sha>
-stalls settle '<key>' limit --why "<what sets the floor>" --best <size> --tried "<attempt: result; attempt: result>" --unless "<what would change this>"
+stalls settle '<key>' limit --why "<what sets the floor>" --best <size> --tried "<attempt: result; attempt: result>" --unless "<what would change this>" --rewrite "<which rewrite of our code would remove it: what it did>"
 stalls settle '<key>' wrong --why "<how you know>" --cause "<the real one>"
 ```
 
 - `fixed` is a claim. The meter compares the days after it, and the finding opens again if the size returns.
-- `limit` needs two attempts that were run, with their numbers. Nobody looks at it again until it gets worse.
+- `limit` needs two attempts that were run, with their numbers, and the rewrite of our own code that would remove
+  the cost, written and run. Nobody looks at it again until it gets worse. Builds were closed as a limit of the disk
+  twice, while the cause was one crate of 200,000 lines that the same note named.
 - `wrong` is for a cost that was charged to the wrong command.
 
 ## Disk space: reduce, reuse, recycle, remove

@@ -86,7 +86,8 @@ def brief(finding, meter, events):
             "Fixed. The meter checks the claim against the days after it, and opens the finding again if the size returns:", "",
             f"    stalls settle '{key}' fixed --did \"<what changed>\" --after <size> --commit <sha>", "",
             "At its limit. Only with proof, because nobody looks again until it gets worse:", *(f"- {x}" for x in book["limit"]),
-            "- Two real attempts, with their numbers. An idea that was not tried is no proof.", "",
-            f"    stalls settle '{key}' limit --why \"<what sets the floor>\" --best <size> --tried \"<attempt: result; attempt: result>\" --unless \"<what would change this>\"", "",
+            "- Two real attempts, with their numbers. An idea that was not tried is no proof.",
+            "- The rewrite of our own code that would remove the cost, written and run. An agent splits or rebuilds 100,000 lines in an hour or so, so its size is no reason.", "",
+            f"    stalls settle '{key}' limit --why \"<what sets the floor>\" --best <size> --tried \"<attempt: result; attempt: result>\" --unless \"<what would change this>\" --rewrite \"<which rewrite of our code would remove it: what it did>\"", "",
             "Charged to the wrong cause:", "", f"    stalls settle '{key}' wrong --why \"<how you know>\" --cause \"<the real one>\""]
     return "\n".join(out) + "\n"

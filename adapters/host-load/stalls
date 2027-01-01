@@ -7,7 +7,7 @@
   stalls brief KEY                                 one finding as a prompt for an agent
   stalls show KEY                                  one finding with its verdicts, as JSON
   stalls settle KEY fixed --did .. --after N [--commit SHA] [--before N]
-  stalls settle KEY limit --why .. --best N --tried .. --unless ..
+  stalls settle KEY limit --why .. --best N --tried .. --unless .. --rewrite ..
   stalls settle KEY wrong --why .. --cause ..
   stalls settle KEY open|taken [--by LANE]
   stalls check                                     every settled finding against what the meter saw since
@@ -40,7 +40,7 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--top", type=int, default=12, help="findings per resource in `list`")
     ap.add_argument("--budget", type=float, default=120.0)
-    for n in ("did", "why", "tried", "unless", "cause", "commit", "by"):
+    for n in ("did", "why", "tried", "unless", "rewrite", "cause", "commit", "by"):
         ap.add_argument(f"--{n}")
     for n in ("before", "after", "best"):
         ap.add_argument(f"--{n}", type=float)
@@ -52,7 +52,7 @@ def main(argv=None):
         ap.error(f"{a.do} needs a key" + (" and a verdict" if a.do == "settle" else ""))
     meter, db = hl_stalls.Meter(time.time() - a.hours * 3600), hl_stalls.state_db()
     if a.do == "settle":
-        given = {n: getattr(a, n) for n in ("did", "why", "tried", "unless", "cause", "commit", "by", "before", "after", "best")}
+        given = {n: getattr(a, n) for n in ("did", "why", "tried", "unless", "rewrite", "cause", "commit", "by", "before", "after", "best")}
         try:
             print(json.dumps(hl_stalls.settle(db, a.key, a.verdict, given, meter)))
         except ValueError as e:

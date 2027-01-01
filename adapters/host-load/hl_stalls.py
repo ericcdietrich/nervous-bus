@@ -28,8 +28,9 @@ A verdict is an event in stalls.sqlite3. The newest one gives the state:
   taken    somebody is on it
   fixed    with what was done and the size expected after it. `check` compares the meter's sizes from before and
            after: proven, not yet seen, or back (then the finding opens again).
-  limit    with why it cannot be better, the best size measured and what was tried. It opens again only when the
-           size goes above what was normal on the day of the verdict.
+  limit    with why it cannot be better, the best size measured, what was tried, and which rewrite of our own
+           code would remove the cost and what it did when written. It opens again only when the size goes above what
+           was normal on the day of the verdict.
   wrong    the charge went to the wrong cause, with the real one
 """
 import json
@@ -243,7 +244,7 @@ def events(db, key=None):
     return [{"ts": ts, "key": k, "verdict": v, **json.loads(d)} for ts, k, v, d in rows]
 
 
-NEEDS = {"fixed": ("did", "after"), "limit": ("why", "best", "tried", "unless"), "wrong": ("why", "cause"), "taken": ("by",), "open": ()}
+NEEDS = {"fixed": ("did", "after"), "limit": ("why", "best", "tried", "unless", "rewrite"), "wrong": ("why", "cause"), "taken": ("by",), "open": ()}
 
 
 def settle(db, key, verdict, given, meter=None, now=time.time):
