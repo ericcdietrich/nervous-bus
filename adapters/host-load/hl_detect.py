@@ -24,7 +24,7 @@ DEFAULTS = {
 }
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "ash", "ksh"}
 SPIN = re.compile(r"while\s+(?::|true)\s*;|for\s*\(\(\s*;\s*;\s*\)\)|yes\s*>\s*/dev/null")
-WORKTREES = re.compile(r"^(/home/eric/data2/worktrees/[^/]+/[^/]+)")
+WORKTREES = re.compile(r"^(/home/eric/data\d?/worktrees/[^/]+/[^/]+)")
 GO_VERBS = {"build", "test", "vet", "run", "install", "generate"}
 
 

@@ -34,6 +34,11 @@ class LaneScratch(unittest.TestCase):
         self.assertEqual(ls.scratch_of(f"{HOME}/projects/proj/src"), f"{at}/main/scratch")
         self.assertEqual(ls.scratch_of(f"{HOME}/data2/orca/proj/_evidence/2020-01-01/lane-b"), f"{at}/lane-b/scratch")
 
+    def test_data3_worktree_maps_to_project_evidence(self):
+        at = f"{HOME}/data2/orca/arpg-survivors/_evidence/{TODAY}"
+        self.assertEqual(ls.hl_work.lane_of(f"{HOME}/data3/worktrees/arpg-survivors/body-solver/crates"), ("arpg-survivors", "body-solver"))
+        self.assertEqual(ls.scratch_of(f"{HOME}/data3/worktrees/arpg-survivors/body-solver/crates"), f"{at}/body-solver/scratch")
+
     def test_the_folder_of_a_session_stays_past_midnight_but_not_in_another_lane(self):
         given = f"{HOME}/data2/orca/proj/_evidence/2020-01-01/lane-a/scratch"
         self.assertEqual(ls.scratch_of(f"{HOME}/data2/worktrees/proj/lane-a", given), given)

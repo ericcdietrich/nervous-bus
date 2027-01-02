@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-ROOTS = ("~/projects", "~/orca/projects", "~/data2/orca", "~/data2/worktrees", "~/data2")
+ROOTS = ("~/projects", "~/orca/projects", "~/data2/orca", "~/data2/worktrees", "~/data3/worktrees", "~/data2")
 OLD = 6 * 3600  # a lock younger than this may belong to a git that has only just started
 LOOSE = 6700  # git's own limit, gc.auto
 ROUNDS = 8  # one run packs at most 50,000 objects

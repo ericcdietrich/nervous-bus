@@ -99,7 +99,7 @@ def find_local_checkouts(name: str) -> list[str]:
     """Working trees on disk whose origin points at this repo, freshest HEAD first."""
     home = Path.home()
     cands = [home / "projects" / name, home / "data2" / name]
-    for parent in (home / "data2/worktrees" / name, home / "projects" / f"{name}.worktrees"):
+    for parent in (home / "data2/worktrees" / name, home / "data3/worktrees" / name, home / "projects" / f"{name}.worktrees"):
         if parent.is_dir():
             cands += [p for p in parent.iterdir() if p.is_dir()]
     found = []

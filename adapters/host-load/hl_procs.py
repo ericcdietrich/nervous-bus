@@ -18,8 +18,8 @@ HOME = "/home/eric"
 # First match wins; group 1 is the project.
 PATH_RULES = [
     re.compile(r"^" + HOME + r"/projects/([^/\s]+)"),
-    re.compile(r"^" + HOME + r"/data2/worktrees/([^/\s]+)"),
-    re.compile(r"^" + HOME + r"/data2/orca/([^/\s]+)"),
+    re.compile(r"^" + HOME + r"/data\d?/worktrees/([^/\s]+)"),
+    re.compile(r"^" + HOME + r"/data\d?/orca/([^/\s]+)"),
 ]
 DOCKER_ID = re.compile(r"docker-([0-9a-f]{64})\.scope")
 PROJECTS_ROOT = HOME + "/projects"

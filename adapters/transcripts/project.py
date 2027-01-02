@@ -72,7 +72,7 @@ def roots() -> tuple[str, ...]:
     else:
         h = _home()
         raw = [os.path.join(h, *p.split("/")) for p in (
-            "projects", "data2/worktrees", "data2/orca", "orca/projects", "orca/workspaces")]
+            "projects", "data2/worktrees", "data3/worktrees", "data2/orca", "orca/projects", "orca/workspaces")]
     return tuple(dict.fromkeys(os.path.normpath(os.path.expanduser(p)) for p in raw))
 
 

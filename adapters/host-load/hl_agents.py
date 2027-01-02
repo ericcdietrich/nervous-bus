@@ -16,7 +16,7 @@ import os
 import re
 from collections import defaultdict
 
-WT_RE = re.compile(r"^/home/eric/data2/worktrees/([^/\s]+)/([^/\s]+)")
+WT_RE = re.compile(r"^/home/eric/data\d?/worktrees/([^/\s]+)/([^/\s]+)")
 PROJ_RE = re.compile(r"^/home/eric/projects/([^/\s]+)")
 AGENT_COMMS = {"claude": "claude", "codex": "codex"}
 ENV_ALLOW = ("ORCA_WORKTREE_ID", "ORCA_PANE_KEY", "CODEX_COMPANION_SESSION_ID")

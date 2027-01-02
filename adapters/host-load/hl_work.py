@@ -34,7 +34,7 @@ HOME = hl_procs.HOME
 CLK = hl_procs.CLK_TCK
 AGENTS = frozenset({"claude", "codex", "agy", "gemini", "cursor-agent"})
 
-_WORKTREE = re.compile(r"^" + HOME + r"/data2/worktrees/([^/\s]+)/([^/\s]+)")
+_WORKTREE = re.compile(r"^" + HOME + r"/data\d?/worktrees/([^/\s]+)/([^/\s]+)")
 _EVIDENCE = re.compile(r"^" + HOME + r"/data\d?/orca(?:-evidence)?/([^/\s]+)/_evidence/(?:\d{4}-\d\d-\d\d/)?([^/\s]+)")
 _ORCA = re.compile(r"^" + HOME + r"/data\d?/orca(?:-evidence)?/([^/\s]+)(?:/([^/\s]+))?")
 _CHECKOUT = re.compile(r"^" + HOME + r"/projects/([^/\s]+)")
