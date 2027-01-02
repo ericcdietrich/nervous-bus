@@ -2,7 +2,7 @@
 
 CloudEvents-lite pub/sub over Redis Streams, with an SDK per language. It turns separate projects into one observable ecosystem.
 
-`AGENTS.md` is the contract for bead work: acceptance criteria, file scope, cross-repo pairing. It also binds an interactive session that works a bead.
+`AGENTS.md` is the contract for issue work: acceptance criteria, file scope, cross-repo pairing. It also binds an interactive session that works an issue.
 
 ## How an event travels
 
@@ -56,6 +56,6 @@ make doctor                 # check deps, links and hooks
 - **Persistence:** events are ephemeral. A consumer stores what it needs.
 - **Replay:** the bus is not a journal. deer-flow's `/api/threads/search` replays agent threads.
 
-## Beads
+## Issues
 
-Track work that outlives the session in `bd`. `bd prime` prints the workflow. Use `bd remember` for project knowledge that other agents need. Claude Code's own memory directory is separate.
+Track work that outlives the session in GitHub issues (`gh issue`). Put project knowledge that other agents need into `kb`. Claude Code's own memory directory is separate.
