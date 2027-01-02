@@ -1,6 +1,6 @@
 ---
 name: grove
-description: Lets the parallel branches of one repository learn from each other, and lets the trunk take in what helped them. Shows who works beside you and on which of the same files, hands a shared fault or a reusable tool to the trunk once, measures where the lanes waited and what several of them hit or wrote twice, and lists what to prune. Use at the start of a branch or lane, when you hit a fault that another branch could hit too, when you are about to write a helper script, before a dispatch, and as the lead after a landing wave ("what slowed the lanes", "what should we merge back", "which worktrees can go"). Don't use to message an agent (use peer) or to track work items (use beads).
+description: Lets the parallel branches of one repository learn from each other, and lets the trunk take in what helped them. Shows who works beside you and on which of the same files, hands a shared fault or a reusable tool to the trunk once, measures where the lanes waited and what several of them hit or wrote twice, and lists what to prune. Use at the start of a branch or lane, when you hit a fault that another branch could hit too, when you are about to write a helper script, before a dispatch, and as the lead after a landing wave ("what slowed the lanes", "what should we merge back", "which worktrees can go"). Don't use to message an agent (use peer) or to track work items (use `gh issue`).
 ---
 
 # grove
