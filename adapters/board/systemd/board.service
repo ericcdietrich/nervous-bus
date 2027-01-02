@@ -1,5 +1,5 @@
 [Unit]
-Description=nervous-bus total board (federated dolt + orca + hearth-loom aggregator)
+Description=nervous-bus board (CI, Dependabot and KB signals)
 After=network-online.target redis.service
 Wants=network-online.target
 

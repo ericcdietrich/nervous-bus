@@ -307,7 +307,7 @@ stay private), and for each struggle builds a longitudinal record:
 - events, distinct sessions/agents, first/last seen, daily sparkline
 - **status** — `open` (still happening) / `dormant` / `resolved`
 - **fix verdict** — correlates the friction curve against remediation events
-  (fix-commits, bead closes) to score whether a claimed fix actually dropped it:
+  (fix-commits) to score whether a claimed fix actually dropped it:
   `fixed` / `partial_still_open` / `unfixed_open` / `unfixed_no_attempt` /
   `resolved_no_fix_found`. Picks the remediation that best explains the decline
   (largest before→after drop), not merely the latest.
@@ -409,7 +409,7 @@ gets its own ledger:
   digest and proposes ONE action. `automation/token_audit_publish.py` is the
   host-side gate (ExecStartPost): it validates the proposal against the digest
   (known candidate, saving <= measured IET, evidence rows verbatim, no duplicate
-  title), files a bead plus an issue on the private `claude-hook-fast` repo, and
+  title), files an issue on the private `claude-hook-fast` repo, and
   appends to `proposals.jsonl`, which the next digest reads back to show whether
   the fix moved its number.
 
@@ -468,8 +468,7 @@ gate, read back.
   `~/projects`, every guidance quote is verbatim in a fetched snapshot, and the
   title/target is not a duplicate (7-day cooldown per target). Files an issue in
   the repo that owns the target (`~/.claude` -> claude-memory-global, skills ->
-  agent-skills, projects -> their origin) plus a bead labelled
-  `<repo>,steering-audit`, and appends `proposals.jsonl`.
+  agent-skills, projects -> their origin), and appends `proposals.jsonl`.
 
 The nightly batch runs `guidance_watch.py` and `steering_audit.py` (step 2c).
 Install the workflow (after merge, from the shared checkout):

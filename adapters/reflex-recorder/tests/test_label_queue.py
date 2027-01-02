@@ -283,13 +283,12 @@ class TestParkedRunsAreRevisited(_DbCase):
 
     def test_each_kind_of_lookup_hook_is_readmitted_after_the_revisit_window(self):
         self.seed("branch", git_branch="feature/x")
-        self.seed("bead", bead_id="nervous-bus-abc")
         self.seed("codex", agent_kind=label.ORCA_ROLLOUT_AGENT_KIND, session_id="s1")
-        for rid in ("branch", "bead", "codex"):
+        for rid in ("branch", "codex"):
             self.park(rid, days_since_attempt=label.LABEL_REVISIT_DAYS + 0.5)
-        self.assertEqual(sorted(self.queue()), ["bead", "branch", "codex"])
+        self.assertEqual(sorted(self.queue()), ["branch", "codex"])
 
-        for rid in ("branch", "bead", "codex"):
+        for rid in ("branch", "codex"):
             self.park(rid, days_since_attempt=label.LABEL_REVISIT_DAYS - 0.5)
         self.assertEqual(self.queue(), [], "still inside the revisit window")
 

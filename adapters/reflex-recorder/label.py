@@ -4,10 +4,9 @@ Assigns outcome ∈ {landed, reverted, abandoned, clean, thrashed, corrected}
 to closed runs in runs.db.
 
 PRECEDENCE (explicit > inferred):
-1. EXPLICIT — bead_id → bd state + bus.bead.closed
-2. EXPLICIT — git_branch → gh pr view (merged/closed-unmerged)
-3. EXPLICIT — git log revert detection on branch
-4. INFERRED — behavior shape over run_events (primary for key-less runs):
+1. EXPLICIT — git_branch → gh pr view (merged/closed-unmerged)
+2. EXPLICIT — git log revert detection on branch
+3. INFERRED — behavior shape over run_events (primary for key-less runs):
    - thrashed: edit→build-fail→redo n-gram loops
    - abandoned: no resolving action at end
    - clean: resolved with a positive resolving signal (structured commit or edit-and-clean-end)
@@ -23,7 +22,7 @@ PRECEDENCE GUARD: an inferred label (source='behavior_inference') NEVER
 overwrites an explicit label (any source other than 'behavior_inference').
 The `label_source` column tracks the precedence tier.
 
-PRIVACY: reads bus + bd + git + gh only.  Does NOT read conversation transcripts.
+PRIVACY: reads git + gh + Orca rollouts only.  Does NOT read conversation transcripts.
 
 QUEUE STATE: outcome keeps its vocabulary; a run the labeler cannot label is
 told apart from one it has not tried yet by columns store.py adds:
@@ -33,8 +32,8 @@ told apart from one it has not tried yet by columns store.py adds:
     label_state = 'rolled_up'          verdict cleared: a sibling segment of its run_key landed
 Both parked states leave outcome NULL and drop out of the --unlabeled-only queue,
 with one exception: an 'unattributable' run that still has a lookup hook (a
-non-trunk branch, a bead, a codex rollout) is only parked on a slow cadence. Its PR
-can merge or its bead close on day 8, long after the 1+2+4 day backoff ran out, so
+non-trunk branch, a codex rollout) is only parked on a slow cadence. Its PR
+can merge on day 8, long after the 1+2+4 day backoff ran out, so
 it re-enters the queue every LABEL_REVISIT_DAYS while its start is inside
 --since-days. Only a run with no hook is terminal, because a behavior verdict is a
 pure function of its frozen run_events.
@@ -136,45 +135,6 @@ def _run_cmd(cmd: list[str], timeout: int = 8) -> Optional[str]:
             return r.stdout.strip()
     except Exception:
         pass
-    return None
-
-
-def _bd_bead_state(bead_id: str) -> Optional[str]:
-    """Query bd for bead state. Returns e.g. 'CLOSED', 'OPEN', 'IN_PROGRESS', None."""
-    out = _run_cmd(["bd", "show", bead_id])
-    if not out:
-        return None
-    # bd show output contains e.g. "CLOSED" or "OPEN" on the first line
-    # Pattern: [● P1 · CLOSED] or [● P1 · OPEN] etc.
-    m = re.search(r"\·\s+([A-Z_]+)\s*\]", out)
-    if m:
-        return m.group(1).upper()
-    return None
-
-
-def _bd_structured_resolution(bead_id: str) -> Optional[str]:
-    """Extract the structured resolution/status field from bd show output.
-
-    M2 fix: key off bd's structured status/resolution field, not free-text
-    substring matching that false-positives on 'reverted the bad approach,
-    shipped the fix'.
-
-    Returns the raw resolution string (e.g. 'wontfix', 'abandoned', 'reverted',
-    'done', 'merged') if present, None otherwise.
-    """
-    out = _run_cmd(["bd", "show", bead_id])
-    if not out:
-        return None
-    # Look for structured "Resolution:" or "Status:" line with a single token value
-    # Example: "Resolution: wontfix" or "Resolution: done"
-    m = re.search(r"^(?:Resolution|Status):\s*(\S+)", out, re.IGNORECASE | re.MULTILINE)
-    if m:
-        return m.group(1).strip().lower()
-    # Fallback: "Close reason:" but only extract single-token structured values.
-    # Avoid matching free-text descriptions.
-    m2 = re.search(r"^Close reason:\s*(\S+)\s*$", out, re.IGNORECASE | re.MULTILINE)
-    if m2:
-        return m2.group(1).strip().lower()
     return None
 
 
@@ -298,83 +258,6 @@ def _git_has_revert(branch: str, worktree_path: Optional[str],
         return False
     lines = out.lower().splitlines()
     return any(line.lstrip().startswith("revert ") for line in lines)
-
-
-# ── Bus signals: check bead.closed on Redis ───────────────────────────────────
-
-def _redis_bead_closed_outcome(bead_id: str) -> Optional[str]:
-    """Check nbus:bus.bead.closed stream for this bead_id.
-
-    M1 fix: bus.bead.closed has no disposition field — use the bus event only
-    to TRIGGER a bd state lookup, never to assign an outcome directly.
-
-    Returns the bd-derived outcome (via label_from_bead) or None.
-    """
-    try:
-        import redis as redis_lib
-        r = redis_lib.Redis(host="localhost", port=6379, db=0,
-                            socket_timeout=2, decode_responses=True)
-        entries = r.xrevrange("nbus:bus.bead.closed", count=200)
-        for _entry_id, fields in entries:
-            raw = fields.get("_raw", "{}")
-            try:
-                obj = json.loads(raw)
-                data = obj.get("data", {})
-                if data.get("bead_id") == bead_id:
-                    # M1: bus event confirmed the bead was closed — now do the
-                    # authoritative bd lookup instead of reading a non-existent
-                    # disposition field.
-                    state = _bd_bead_state(bead_id)
-                    if state == "CLOSED":
-                        resolution = _bd_structured_resolution(bead_id) or ""
-                        if resolution in ("wontfix", "abandoned"):
-                            return "abandoned"
-                        if resolution == "reverted":
-                            return "reverted"
-                        return "landed"
-                    # Bus says closed but bd disagrees — return None, let other
-                    # explicit paths try.
-                    return None
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return None
-
-
-# ── Explicit labeling from external ground truth ──────────────────────────────
-
-def label_from_bead(bead_id: str, worktree_path: Optional[str]) -> Optional[tuple[str, str]]:
-    """Try to derive outcome from bead state.
-
-    Returns (outcome, source) or None.
-    Sources: 'bead_close', 'bus_bead_closed'
-    """
-    # Check bus first (lower latency than bd for fresh closes)
-    bus_outcome = _redis_bead_closed_outcome(bead_id)
-    if bus_outcome:
-        return bus_outcome, "bus_bead_closed"
-
-    # Check bd state
-    state = _bd_bead_state(bead_id)
-    if not state:
-        return None
-
-    if state in ("CLOSED",):
-        # M2 fix: use structured resolution field, not free-text
-        resolution = _bd_structured_resolution(bead_id) or ""
-        if resolution in ("wontfix", "abandoned"):
-            return "abandoned", "bead_close"
-        if resolution == "reverted":
-            return "reverted", "bead_close"
-        # Closed with a non-negative resolution → landed
-        return "landed", "bead_close"
-
-    if state in ("OPEN", "IN_PROGRESS", "READY"):
-        # Not yet closed — no explicit terminal label
-        return None
-
-    return None
 
 
 #: Verdicts already computed in the CURRENT pass, keyed by what the lookup
@@ -1028,7 +911,7 @@ def compute_label(
 
     Returns (outcome, source) or None if we cannot determine anything.
 
-    Precedence: bead_id explicit > pr explicit > git_revert / orca_worker_done
+    Precedence: pr explicit > git_revert / orca_worker_done
     (both tier 3, git preferred on tie) > behavior_inferred. Returns None when
     behavior inference returns None (insufficient signal).
 
@@ -1043,17 +926,8 @@ def compute_label(
     defer_pickaxe: raise _PickaxeDeferred (see label_from_git_merge) rather
     than run the slow pickaxe check; nothing else is computed or cached.
     """
-    bead_id = run.get("bead_id")
     git_branch = run.get("git_branch")
     worktree = run.get("worktree")
-
-    # EXPLICIT: bead_id
-    if bead_id:
-        result = label_from_bead(bead_id, worktree)
-        if result:
-            if verbose:
-                print(f"  [label] bead_id={bead_id} → {result}")
-            return result
 
     # Parsed once: the git tier (run_has_commit) and behavior inference both use them.
     parsed = _parse_events(run_events)
@@ -1315,7 +1189,7 @@ def _has_attempt_columns(conn: sqlite3.Connection) -> bool:
 
 
 def _has_lookup_hooks(run: dict) -> bool:
-    """True when an external source (bead, PR/git, Orca rollout) could ever
+    """True when an external source (PR/git, Orca rollout) could ever
     produce a verdict for this run that a re-run would find.
 
     A run with none of those is decided by behavior inference alone, which is
@@ -1324,8 +1198,7 @@ def _has_lookup_hooks(run: dict) -> bool:
     """
     branch = run.get("git_branch")
     return bool(
-        run.get("bead_id")
-        or (branch and branch not in _TRUNK_BRANCHES)
+        (branch and branch not in _TRUNK_BRANCHES)
         or run.get("agent_kind") == ORCA_ROLLOUT_AGENT_KIND
     )
 
@@ -1795,8 +1668,7 @@ def reverify_run(
     for a run whose current label is inferred.
 
     Deliberately mirrors compute_label's explicit-tier ordering (PR before
-    git-ancestry) but skips the bead_id tier: a bead close is already an
-    explicit source and such runs are excluded by select_reverify_candidates.
+    git-ancestry).
 
     Returns (outcome, source) when an explicit ground-truth verdict exists
     (whether or not it matches the current label — the caller decides what to
@@ -1822,7 +1694,7 @@ def reverify_run(
             run_has_commit = _run_has_commit_from_features(run)
             # require_dispatch_shape=False: reverify only ever touches labels
             # that are already behavior_inference (never a stronger source,
-            # and never a bead label — see select_reverify_candidates), so
+            # see select_reverify_candidates), so
             # dropping the branch-name shape gate here cannot demote or
             # misclassify an explicit label; it can only recover ground truth
             # for branches the fresh-labeling path can't see (Orca-style task

@@ -95,8 +95,7 @@ class TestComputeLabelOrcaWiring(unittest.TestCase):
     def test_orca_result_used_when_no_git_result(self):
         run = _make_run(session_id="01a00000-0000-7000-8000-000000000099")
         events = _wrap([_read() for _ in range(10)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done",
                    MagicMock(return_value=("clean", "orca_worker_done"))):
             result = compute_label(run, events, verbose=False)
@@ -107,8 +106,7 @@ class TestComputeLabelOrcaWiring(unittest.TestCase):
         run = _make_run(git_branch="ericcdietrich/some-lane",
                          session_id="01a00000-0000-7000-8000-000000000098")
         events = _wrap([_read() for _ in range(10)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr",
+        with patch("label.label_from_pr",
                    MagicMock(return_value=("abandoned", "pr_closed_unmerged"))), \
              patch("label.label_from_orca_worker_done",
                    MagicMock(return_value=("clean", "orca_worker_done"))):
@@ -121,8 +119,7 @@ class TestComputeLabelOrcaWiring(unittest.TestCase):
         run = _make_run(git_branch="ericcdietrich/some-lane",
                          session_id="01a00000-0000-7000-8000-000000000097")
         events = _wrap([_read() for _ in range(10)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr",
+        with patch("label.label_from_pr",
                    MagicMock(return_value=("landed", "pr_merge"))), \
              patch("label.label_from_orca_worker_done",
                    MagicMock(return_value=("clean", "orca_worker_done"))):
@@ -132,8 +129,7 @@ class TestComputeLabelOrcaWiring(unittest.TestCase):
     def test_no_orca_match_falls_back_to_behavior_inference(self):
         run = _make_run(session_id=None, close_reason="ended", event_count=5)
         events = _wrap([_read(), _bash()])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done", MagicMock(return_value=None)):
             result = compute_label(run, events, verbose=False)
         # No positive resolving signal and no explicit tier -> None (B5), not
@@ -323,8 +319,7 @@ class TestComputeLabelSessionRollup(unittest.TestCase):
         ])
         run = _make_run(run_key="key-x", close_reason="idle_timeout", event_count=10)
         events = _wrap([_read() for _ in range(5)] + [_bash() for _ in range(5)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done", MagicMock(return_value=None)):
             result = compute_label(run, events, verbose=False, conn=conn)
         self.assertIsNone(result,
@@ -335,8 +330,7 @@ class TestComputeLabelSessionRollup(unittest.TestCase):
         handle) must not change existing abandoned behavior."""
         run = _make_run(run_key="key-y", close_reason="idle_timeout", event_count=10)
         events = _wrap([_read() for _ in range(5)] + [_bash() for _ in range(5)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done", MagicMock(return_value=None)):
             result = compute_label(run, events, verbose=False)
         self.assertEqual(result, ("abandoned", "behavior_inference"))
@@ -347,8 +341,7 @@ class TestComputeLabelSessionRollup(unittest.TestCase):
         ])
         run = _make_run(run_key="key-z", close_reason="idle_timeout", event_count=10)
         events = _wrap([_read() for _ in range(5)] + [_bash() for _ in range(5)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done", MagicMock(return_value=None)):
             result = compute_label(run, events, verbose=False, conn=conn)
         self.assertEqual(result, ("abandoned", "behavior_inference"))
@@ -371,8 +364,7 @@ class TestComputeLabelSessionRollup(unittest.TestCase):
                          host_conversation_id="host-conv-2",
                          close_reason="idle_timeout", event_count=10)
         events = _wrap([_read() for _ in range(5)] + [_bash() for _ in range(5)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)), \
-             patch("label.label_from_pr", MagicMock(return_value=None)), \
+        with patch("label.label_from_pr", MagicMock(return_value=None)), \
              patch("label.label_from_orca_worker_done", MagicMock(return_value=None)):
             result = compute_label(run, events, verbose=False, conn=conn)
         self.assertEqual(

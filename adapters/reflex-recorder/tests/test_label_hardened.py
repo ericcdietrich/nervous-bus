@@ -29,11 +29,9 @@ from label import (
     _has_resolving_commit,
     _has_resolving_edit,
     _infer_from_behavior,
-    _redis_bead_closed_outcome,
     apply_label,
     backfill,
     compute_label,
-    label_from_bead,
     label_from_pr,
 )
 
@@ -244,9 +242,8 @@ class TestB1RecorderShutdownNotAbandoned(unittest.TestCase):
             "events": [_read() for _ in range(5)] + [_bash() for _ in range(5)],
         }])
         try:
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    results = backfill(db_path, dry_run=True, verbose=False)
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                results = backfill(db_path, dry_run=True, verbose=False)
             self.assertEqual(len(results), 1)
             r = results[0]
             self.assertIsNone(r["outcome"], f"Expected null, got {r['outcome']!r}")
@@ -610,9 +607,8 @@ class TestB5NullNotClean(unittest.TestCase):
             "events": [_bash()],
         }])
         try:
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    results = backfill(db_path, dry_run=False, verbose=False)
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                results = backfill(db_path, dry_run=False, verbose=False)
 
             self.assertEqual(len(results), 1)
             r = results[0]
@@ -627,117 +623,6 @@ class TestB5NullNotClean(unittest.TestCase):
             self.assertIsNone(row[0])
         finally:
             db_path.unlink(missing_ok=True)
-
-
-# ── M1: bus.bead.closed triggers bd lookup ───────────────────────────────────
-
-class TestM1BusBeadClosedTriggersBdLookup(unittest.TestCase):
-    """bus.bead.closed must TRIGGER a bd show lookup, not assign outcome directly."""
-
-    def test_bus_event_triggers_bd_lookup(self):
-        """When a bus.bead.closed event matches, we call _bd_bead_state, not read bus fields.
-
-        M1 fix: bus.bead.closed has no disposition field; the bus event only
-        triggers a bd show lookup to get the authoritative state.
-        """
-        mock_redis = MagicMock()
-        mock_redis.xrevrange.return_value = [
-            ("stream-id-1", {
-                "_raw": json.dumps({
-                    "type": "bus.bead.closed",
-                    "data": {
-                        "bead_id": "nervous-bus-fhr1q",
-                        # Note: NO disposition or outcome field here (per M1 fix)
-                    }
-                })
-            })
-        ]
-
-        # redis is imported inside _redis_bead_closed_outcome; patch via sys.modules
-        import sys
-        mock_redis_module = MagicMock()
-        mock_redis_module.Redis.return_value = mock_redis
-
-        with patch.dict(sys.modules, {"redis": mock_redis_module}):
-            with patch("label._bd_bead_state", return_value="CLOSED") as mock_state:
-                with patch("label._bd_structured_resolution", return_value="done"):
-                    result = _redis_bead_closed_outcome("nervous-bus-fhr1q")
-
-        # bd_bead_state MUST have been called
-        mock_state.assert_called_once_with("nervous-bus-fhr1q")
-        # Result should be 'landed' (bd says CLOSED with resolution=done)
-        self.assertEqual(result, "landed")
-
-    def test_bus_event_wontfix_calls_bd(self):
-        """bus.bead.closed for a wontfix bead still calls bd for authoritative state."""
-        mock_redis = MagicMock()
-        mock_redis.xrevrange.return_value = [
-            ("stream-id-1", {
-                "_raw": json.dumps({
-                    "data": {"bead_id": "loom-abcde"}
-                })
-            })
-        ]
-        import sys
-        mock_redis_module = MagicMock()
-        mock_redis_module.Redis.return_value = mock_redis
-
-        with patch.dict(sys.modules, {"redis": mock_redis_module}):
-            with patch("label._bd_bead_state", return_value="CLOSED"):
-                with patch("label._bd_structured_resolution", return_value="wontfix"):
-                    result = _redis_bead_closed_outcome("loom-abcde")
-
-        self.assertEqual(result, "abandoned")
-
-
-# ── M2: structured bd close-reason ───────────────────────────────────────────
-
-class TestM2StructuredBdCloseReason(unittest.TestCase):
-    """bd close-reason must use structured resolution field, not free-text."""
-
-    def _mock_bd_show(self, output: str):
-        """Patch _bd_bead_state and _bd_structured_resolution with raw bd output."""
-        return output
-
-    def test_reverted_bad_approach_not_reverted(self):
-        """Free-text 'reverted the bad approach, shipped the fix' should NOT map to 'reverted'."""
-        from label import _bd_structured_resolution
-        bd_output = (
-            "[● P1 · CLOSED]\n"
-            "Close reason: reverted the bad approach, shipped the fix\n"
-            "Resolution: done\n"
-        )
-        with patch("label._run_cmd", return_value=bd_output):
-            result = _bd_structured_resolution("nervous-bus-fhr1q")
-        # Structured resolution='done' wins over close_reason free-text
-        self.assertEqual(result, "done")
-
-    def test_wontfix_in_resolution_field(self):
-        """Structured Resolution: wontfix → 'wontfix'."""
-        from label import _bd_structured_resolution
-        bd_output = "[● P1 · CLOSED]\nResolution: wontfix\n"
-        with patch("label._run_cmd", return_value=bd_output):
-            result = _bd_structured_resolution("bead-xyz")
-        self.assertEqual(result, "wontfix")
-
-    def test_label_from_bead_reverted_uses_structured_field(self):
-        """label_from_bead maps structured resolution='reverted' → 'reverted'."""
-        with patch("label._redis_bead_closed_outcome", return_value=None):
-            with patch("label._bd_bead_state", return_value="CLOSED"):
-                with patch("label._bd_structured_resolution", return_value="reverted"):
-                    result = label_from_bead("loom-abcde", None)
-        self.assertIsNotNone(result)
-        self.assertEqual(result[0], "reverted")
-        self.assertEqual(result[1], "bead_close")
-
-    def test_label_from_bead_done_is_landed(self):
-        """Structured resolution='done' → 'landed'."""
-        with patch("label._redis_bead_closed_outcome", return_value=None):
-            with patch("label._bd_bead_state", return_value="CLOSED"):
-                with patch("label._bd_structured_resolution", return_value="done"):
-                    result = label_from_bead("loom-abcde", None)
-        self.assertIsNotNone(result)
-        self.assertEqual(result[0], "landed")
 
 
 # ── M3: abandoned over-fire prevention ───────────────────────────────────────
@@ -919,9 +804,8 @@ class TestBackfillHardened(unittest.TestCase):
             },
         ])
         try:
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    results = backfill(db_path, dry_run=False, verbose=False)
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                results = backfill(db_path, dry_run=False, verbose=False)
 
             by_id = {r["run_id"]: r for r in results}
 

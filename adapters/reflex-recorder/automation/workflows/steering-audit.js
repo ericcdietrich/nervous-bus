@@ -1,7 +1,7 @@
 export const meta = {
   name: 'steering-audit',
   description: 'Audit our steering (CLAUDE.md chains, memory-global, skills, agents, dispatch briefs) against fetched agentic-coding guidance; propose grounded edits through the publish gate',
-  whenToUse: 'After the nightly digest reports guidance_changed or a threshold finding, or on demand with {full: true} to audit against the core guidance set. Default is a dry run; pass {publish: true} to file issues and beads.',
+  whenToUse: 'After the nightly digest reports guidance_changed or a threshold finding, or on demand with {full: true} to audit against the core guidance set. Default is a dry run; pass {publish: true} to file issues.',
   phases: [
     { title: 'Ground', detail: 'refetch guidance, rebuild the steering digest', model: 'haiku' },
     { title: 'Native audit', detail: '/doctor prompt-audit per loaded steering root', model: 'sonnet' },

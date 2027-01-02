@@ -12,10 +12,9 @@ is the one deterministic gate between that report and the work queue:
   3. refuse duplicates: same title ever, or same candidate_id within
      CANDIDATE_COOLDOWN_DAYS (its effect is not readable yet);
   4. when an earlier issue for the same candidate is still open, comment the
-     new number and proposal on it instead of filing again (no new bead);
-  5. otherwise file a bead (nervous-bus .beads, label token-efficiency) and, with
-     --gh-repo, a GitHub issue (default: the PRIVATE claude-hook-fast repo,
-     never the public nervous-bus repo);
+     new number and proposal on it instead of filing again;
+  5. otherwise, with --gh-repo, file a GitHub issue (default: the PRIVATE
+     claude-hook-fast repo, never the public nervous-bus repo);
   6. append the proposal + the candidate's IET at filing to proposals.jsonl,
      which token_report.py reads back to show whether the fix moved the number.
 
@@ -34,7 +33,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 DIGEST_DIR = Path.home() / ".cache" / "nervous-bus" / "reflex" / "token-digest"
-BEADS_REPO = Path.home() / "projects" / "nervous-bus"
 DEFAULT_GH_REPO = "ericcdietrich/claude-hook-fast"
 RUNGS = {"eliminate", "automate", "inform"}
 # A filed candidate needs a week of data before its effect is readable, and
@@ -169,16 +167,6 @@ def publish(report_path: Path, digest_dir: Path, gh_repo: str | None, dry_run: b
         if out.returncode != 0:
             raise RuntimeError(f"gh issue create failed: {out.stderr.strip()[:300]}")
         rec["issue"] = out.stdout.strip()
-    bead_desc = (f"Mirror of {rec['issue']}\n\n" if rec.get("issue") else "") + body
-    out = subprocess.run(["bd", "create", title, "-p", "2", "-l", "nervous-bus,token-efficiency",
-                          "-d", bead_desc, "--json"],
-                         cwd=BEADS_REPO, capture_output=True, text=True, timeout=60)
-    if out.returncode != 0:
-        raise RuntimeError(f"bd create failed: {out.stderr.strip()[:300]}")
-    try:
-        rec["bead"] = json.loads(out.stdout).get("id")
-    except ValueError:
-        rec["bead"] = out.stdout.strip()[:40]
     with open(ledger, "a") as f:
         f.write(json.dumps(rec) + "\n")
     return rec

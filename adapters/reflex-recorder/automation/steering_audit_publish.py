@@ -17,7 +17,7 @@ unless:
      within COOLDOWN_DAYS (its effect is not readable yet).
 
 Accepted proposals become one GitHub issue in the repo that owns the target
-file plus a bead labelled `<project>,steering-audit`, and are appended to
+file and are appended to
 proposals.jsonl with the target file's line count at filing, which
 steering_audit.py reads back to show whether the file actually shrank.
 
@@ -116,19 +116,19 @@ def validate(prop: dict, gdir: Path, prior: list[dict], roots=ALLOWED_ROOTS,
     return {"path": path, "lines": len(lines)}
 
 
-def owning_repo(path: Path) -> tuple[str | None, str, Path]:
-    """(gh 'owner/name', project label, cwd for bd) for a steering file."""
+def owning_repo(path: Path) -> tuple[str | None, str]:
+    """(gh 'owner/name', project label) for a steering file."""
     # Resolve symlinks: ~/.claude/skills/<x> points into ~/projects/agent-skills.
     out = subprocess.run(["git", "-C", str(path.resolve().parent), "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True, timeout=20)
     if out.returncode != 0:  # ~/.claude/CLAUDE.md etc.: not in a repo
-        return CLAUDE_HOME_REPO, "claude-memory-global", HOME
+        return CLAUDE_HOME_REPO, "claude-memory-global"
     root = Path(out.stdout.strip())
     url = subprocess.run(["git", "-C", str(root), "remote", "get-url", "origin"],
                          capture_output=True, text=True, timeout=20).stdout.strip()
     m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
     slug = m.group(1) if m else None
-    return slug, (slug.split("/")[-1] if slug else root.name), root
+    return slug, (slug.split("/")[-1] if slug else root.name)
 
 
 def _body(prop: dict, path: Path, run: str) -> str:
@@ -160,7 +160,7 @@ def publish_one(prop: dict, gdir: Path, ddir: Path, prior: list[dict], run: str,
                 dry_run: bool, use_gh: bool) -> dict:
     v = validate(prop, gdir, prior)
     path = v["path"]
-    repo, project, bd_cwd = owning_repo(path)
+    repo, project = owning_repo(path)
     title = f"[steering-audit] {prop['title']}"
     body = _body(prop, path, run)
     rec = {"filed": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "title": prop["title"],
@@ -174,14 +174,6 @@ def publish_one(prop: dict, gdir: Path, ddir: Path, prior: list[dict], run: str,
         if out.returncode != 0:
             raise RuntimeError(f"gh issue create failed: {out.stderr.strip()[:300]}")
         rec["issue"] = out.stdout.strip()
-    desc = (f"Mirror of {rec['issue']}\n\n" if rec.get("issue") else "") + body
-    out = subprocess.run(["bd", "create", title, "-p", "2", "-l", f"{project},steering-audit",
-                          "-d", desc, "--json"], cwd=bd_cwd, capture_output=True, text=True, timeout=60)
-    if out.returncode != 0:
-        raise RuntimeError(f"bd create failed: {out.stderr.strip()[:300]}")
-    # bd can print tips around the JSON; take the id wherever it appears.
-    m = re.search(r'"id":\s*"([^"]+)"', out.stdout)
-    rec["bead"] = m.group(1) if m else out.stdout.strip()[:40]
     with open(ddir / "proposals.jsonl", "a") as f:
         f.write(json.dumps(rec) + "\n")
     prior.append(rec)

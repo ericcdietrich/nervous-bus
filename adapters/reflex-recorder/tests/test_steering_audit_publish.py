@@ -92,6 +92,6 @@ def test_main_stamps_audit_clock_only_when_not_dry_run(world, tmp_path, monkeypa
     monkeypatch.setattr(sys, "argv", argv + ["--dry-run"])
     assert pub.main() == 2
     assert not (ddir / "last_audit").exists()
-    monkeypatch.setattr(sys, "argv", argv)   # all rejected: no bd/gh call, but the audit happened
+    monkeypatch.setattr(sys, "argv", argv)   # all rejected: no gh call, but the audit happened
     assert pub.main() == 2
     assert (ddir / "last_audit").read_text().strip()

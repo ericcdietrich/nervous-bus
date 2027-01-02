@@ -309,38 +309,17 @@ class TestInferClean(unittest.TestCase):
 class TestExplicitSourcePrecedence(unittest.TestCase):
     """Explicit labels must win over behavior inference."""
 
-    def _mock_bead_landed(self, bead_id):
-        """Mock bead close → landed."""
-        m = MagicMock(return_value=("landed", "bead_close"))
-        return patch("label.label_from_bead", m)
-
     def _mock_pr_abandoned(self, branch):
         m = MagicMock(return_value=("abandoned", "pr_closed_unmerged"))
         return patch("label.label_from_pr", m)
-
-    def test_bead_explicit_overrides_inferred_thrash(self):
-        """Even a thrash-shaped run labels as 'landed' when bead is closed+merged."""
-        run = _make_run(bead_id="nervous-bus-fhr1q", close_reason="idle_timeout")
-        # Thrash-shaped events
-        events = _wrap(
-            [_edit(), _bash(fail=True)] * 4 + [_read()] * 8
-        )
-        with self._mock_bead_landed("nervous-bus-fhr1q"):
-            with patch("label.label_from_pr", MagicMock(return_value=None)):
-                result = compute_label(run, events, verbose=False)
-        self.assertIsNotNone(result)
-        outcome, source = result
-        self.assertEqual(outcome, "landed")
-        self.assertEqual(source, "bead_close")
 
     def test_pr_explicit_overrides_inferred_abandon(self):
         """An abandoned-shaped run labels as 'abandoned' via PR, not inferred."""
         run = _make_run(git_branch="feat/some-feature", close_reason="idle_timeout",
                         event_count=10)
         events = _wrap([_read() for _ in range(10)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)):
-            with self._mock_pr_abandoned("feat/some-feature"):
-                result = compute_label(run, events, verbose=False)
+        with self._mock_pr_abandoned("feat/some-feature"):
+            result = compute_label(run, events, verbose=False)
         self.assertIsNotNone(result)
         outcome, source = result
         self.assertEqual(outcome, "abandoned")
@@ -350,9 +329,8 @@ class TestExplicitSourcePrecedence(unittest.TestCase):
         """When both bead and PR return None, behavior inference runs."""
         run = _make_run(close_reason="ended", event_count=5)
         events = _wrap([_read(), _edit(), _commit()])
-        with patch("label.label_from_bead", MagicMock(return_value=None)):
-            with patch("label.label_from_pr", MagicMock(return_value=None)):
-                result = compute_label(run, events, verbose=False)
+        with patch("label.label_from_pr", MagicMock(return_value=None)):
+            result = compute_label(run, events, verbose=False)
         self.assertIsNotNone(result)
         outcome, source = result
         self.assertEqual(source, "behavior_inference")
@@ -363,11 +341,10 @@ class TestExplicitSourcePrecedence(unittest.TestCase):
         it through to label_from_git_merge."""
         run = _make_run(git_branch="ericcdietrich/some-lane", close_reason="idle_timeout")
         events = _wrap([_read(), _bash(), _commit()])
-        with patch("label.label_from_bead", MagicMock(return_value=None)):
-            with patch("label.label_from_pr", MagicMock(return_value=None)):
-                with patch("label.label_from_git_merge") as mock_git_merge:
-                    mock_git_merge.return_value = None
-                    compute_label(run, events, verbose=False)
+        with patch("label.label_from_pr", MagicMock(return_value=None)):
+            with patch("label.label_from_git_merge") as mock_git_merge:
+                mock_git_merge.return_value = None
+                compute_label(run, events, verbose=False)
         mock_git_merge.assert_called_once()
         _args, kwargs = mock_git_merge.call_args
         self.assertTrue(kwargs.get("run_has_commit"))
@@ -377,11 +354,10 @@ class TestExplicitSourcePrecedence(unittest.TestCase):
         not None (a real read-only/audit run, not merely 'unknown')."""
         run = _make_run(git_branch="ericcdietrich/some-lane", close_reason="idle_timeout")
         events = _wrap([_read() for _ in range(5)])
-        with patch("label.label_from_bead", MagicMock(return_value=None)):
-            with patch("label.label_from_pr", MagicMock(return_value=None)):
-                with patch("label.label_from_git_merge") as mock_git_merge:
-                    mock_git_merge.return_value = None
-                    compute_label(run, events, verbose=False)
+        with patch("label.label_from_pr", MagicMock(return_value=None)):
+            with patch("label.label_from_git_merge") as mock_git_merge:
+                mock_git_merge.return_value = None
+                compute_label(run, events, verbose=False)
         mock_git_merge.assert_called_once()
         _args, kwargs = mock_git_merge.call_args
         self.assertIs(kwargs.get("run_has_commit"), False)
@@ -390,9 +366,8 @@ class TestExplicitSourcePrecedence(unittest.TestCase):
         """Runs on 'main' branch skip the PR lookup (structural branch)."""
         run = _make_run(git_branch="main", close_reason="ended", event_count=5)
         events = _wrap([_commit()])
-        with patch("label.label_from_bead", MagicMock(return_value=None)):
-            with patch("label.label_from_pr") as mock_pr:
-                result = compute_label(run, events, verbose=False)
+        with patch("label.label_from_pr") as mock_pr:
+            result = compute_label(run, events, verbose=False)
         # label_from_pr should NOT have been called for 'main'
         mock_pr.assert_not_called()
 
@@ -606,9 +581,8 @@ class TestBackfillIntegration(unittest.TestCase):
     def test_backfill_smoke(self):
         db_path = self._make_db_file()
         try:
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    results = backfill(db_path, dry_run=False, verbose=False)
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                results = backfill(db_path, dry_run=False, verbose=False)
 
             self.assertEqual(len(results), 2)
             by_id = {r["run_id"]: r for r in results}
@@ -631,9 +605,8 @@ class TestBackfillIntegration(unittest.TestCase):
             )
             conn.close()
 
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    results = backfill(db_path, dry_run=True, verbose=False, since_days=1)
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                results = backfill(db_path, dry_run=True, verbose=False, since_days=1)
 
             ids = {r["run_id"] for r in results}
             self.assertNotIn("run-clean-01", ids)
@@ -644,16 +617,15 @@ class TestBackfillIntegration(unittest.TestCase):
         """--unlabeled-only leaves settled outcomes alone on subsequent passes."""
         db_path = self._make_db_file()
         try:
-            with patch("label.label_from_bead", MagicMock(return_value=None)):
-                with patch("label.label_from_pr", MagicMock(return_value=None)):
-                    first_pass = backfill(db_path, dry_run=False, verbose=False)
-                    self.assertEqual(
-                        {r["run_id"] for r in first_pass}, {"run-clean-01", "run-abandon-01"}
-                    )
+            with patch("label.label_from_pr", MagicMock(return_value=None)):
+                first_pass = backfill(db_path, dry_run=False, verbose=False)
+                self.assertEqual(
+                    {r["run_id"] for r in first_pass}, {"run-clean-01", "run-abandon-01"}
+                )
 
-                    second_pass = backfill(
-                        db_path, dry_run=False, verbose=False, unlabeled_only=True
-                    )
+                second_pass = backfill(
+                    db_path, dry_run=False, verbose=False, unlabeled_only=True
+                )
             # Both runs got a terminal label on the first pass, so the
             # unlabeled-only incremental pass should find nothing left to do.
             self.assertEqual(second_pass, [])

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """signal-router — consume bus.pattern.signal.v1, route by confidence tier."""
 from __future__ import annotations
-import json, subprocess, sys, time
+import json, sys, time
 from pathlib import Path
 import redis as redis_lib
 
 sys.path.insert(0, str(Path(__file__).parent))
-from calibration import load_calibration, save_calibration, record_verdict, should_auto_file
+from calibration import load_calibration, save_calibration, record_verdict
 
-# Per-signal-type confidence threshold for Tier 2 routing (draft/auto-bead)
+# Per-signal-type confidence threshold for Tier 2 routing (draft)
 _TIER2_CONFIDENCE: dict[str, float] = {
     "anomaly":     0.75,
     "pattern":     0.75,
@@ -75,23 +75,6 @@ def _create_draft(r: redis_lib.Redis, signal: dict) -> None:
     }
     r.xadd(DRAFT_STREAM, fields, maxlen=500, approximate=True)
 
-def _auto_create_bead(signal: dict) -> None:
-    project = signal.get("project_hint") or "nervous-bus"
-    title = f"[pattern] {signal.get('signal_type','anomaly')}: {signal.get('channels',['?'])[0]}"
-    desc = (signal.get("description") or "")[:500]
-    action = signal.get("recommended_action") or ""
-    try:
-        subprocess.run([
-            "bd", "create",
-            f"--title={title}",
-            f"--description={desc}\n\nRecommended action: {action}",
-            "--type=bug",
-            "--priority=2",
-        ], capture_output=True, timeout=10,
-        cwd=os.path.expanduser(f"~/{os.environ.get('NERVOUS_PROJECTS_SUBDIR', 'projects')}/{project}"))
-    except Exception as e:
-        sys.stderr.write(f"signal-router bd create: {e}\n")
-
 def _mark_dismissed_fps(r: redis_lib.Redis, channels: list, now: float | None = None) -> None:
     """Increment dismiss count on recently-seen fingerprints for these channels."""
     if now is None:
@@ -141,14 +124,7 @@ def route(r: redis_lib.Redis, signal: dict) -> None:
 
     tier2_threshold = _TIER2_CONFIDENCE.get(stype, 0.80)
     if confidence >= tier2_threshold:
-        # Use per-channel calibration if channels are present; fall back to global.
-        ch = (signal.get("channels") or [None])[0] if signal.get("channels") else None
-        state = load_calibration(r, stype, ch or "")
-        if state.auto_enabled:
-            _auto_create_bead(signal)
-        else:
-            _create_draft(r, signal)
-        save_calibration(r, state)
+        _create_draft(r, signal)
 
     for ch in signal.get("channels", []):
         key = f"pattern:signals:recent:{ch}"
